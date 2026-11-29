@@ -4,6 +4,7 @@ import { matchOption, normalizeText, sendOptions, sendText, type Option } from "
 import { ASK_FLOW, handleAsk, startAsk } from "./ask";
 import { ASK_OPTIONS, isQuestion } from "./ask-format";
 import { BAJA_FLOW, handleBaja, startBaja, startBajaFor } from "./baja";
+import { wantsBaja } from "./baja-format";
 import { HANDOFF_FLOW, handleHandoff, startHandoff } from "./handoff";
 import { handleInitialEval, startInitialEval } from "./initial-eval";
 import { handleNewPatient, startNewPatient } from "./new-patient";
@@ -75,6 +76,7 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
     if (pick?.id === "baja_other") return startBaja(ctx);
     const patientId = String(state.context.patientId ?? "");
     if (pick?.id === "baja") return patientId ? startBajaFor(ctx, patientId) : startBaja(ctx);
+    if (!pick && patientId && wantsBaja(message.body)) return startBajaFor(ctx, patientId); // "dale de baja"
     if (pick?.id === "ask" && patientId) return startAsk(ctx, patientId, false);
     // After a brief, a question typed or spoken straight away starts the conversation about that patient.
     const spoken = message.media.some((m) => m.contentType.startsWith("audio/"));

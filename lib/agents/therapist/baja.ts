@@ -6,7 +6,7 @@ import { db } from "@/lib/db/server";
 import type { Patient } from "@/lib/db/types";
 import { deleteTwilioMedia } from "@/lib/whatsapp/media";
 import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
-import { REASONS, alreadyText, bajaCard, confirmOptions, doneText, patientMessage, reasonLabel } from "./baja-format";
+import { REASONS, alreadyText, freeReason, bajaCard, confirmOptions, doneText, patientMessage, reasonLabel } from "./baja-format";
 import { therapistById } from "./handoff-store";
 import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
@@ -130,6 +130,10 @@ async function askReason(phone: string, patient: Patient): Promise<AgentResult> 
 async function handleReason(ctx: TherapistContext, patient: Patient): Promise<AgentResult> {
   const phone = ctx.message.phone;
   const pick = matchOption(ctx.message.buttonPayload ?? ctx.message.body, REASONS);
+  // A reason typed (or spoken) instead of a number counts as "Otro motivo".
+  if (!pick && ctx.message.media.some((m) => m.contentType.startsWith("audio/"))) return handleOtherReason(ctx, patient);
+  const typed = pick ? null : freeReason(ctx.message.body);
+  if (typed) return showCard(ctx, patient, typed, false);
   if (!pick) {
     await sendOptions(phone, `Elige un número. ¿Por qué termina el tratamiento de *${patient.full_name}*?`, REASONS);
     return state("reason", { patientId: patient.id });

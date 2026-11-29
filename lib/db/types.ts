@@ -95,7 +95,7 @@ export interface Plan {
   session_id: Uuid | null;
   start_date: DateString;
   end_date: DateString | null;
-  status: "active" | "superseded";
+  status: "active" | "superseded" | "ended"; // "ended": closed by "Dar de baja" (migration 0006)
   created_at: Timestamp;
 }
 

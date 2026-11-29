@@ -9,6 +9,8 @@ import {
   doneText,
   patientMessage,
   reasonLabel,
+  freeReason,
+  wantsBaja,
 } from "../lib/agents/therapist/baja-format.ts";
 import { NEXT_OPTIONS } from "../lib/agents/therapist/next-step-format.ts";
 
@@ -22,7 +24,7 @@ const has = (text: string, part: string, label: string) => eq(text.includes(part
 const hasNot = (text: string, part: string, label: string) => eq(text.includes(part), false, `${label} (no ${part})`);
 
 // ---------------------------------------------------------------- reasons
-eq(REASONS.map((r) => `${r.icon} ${r.title}`), ["✅ Cumplió objetivos", "🚪 Dejó de venir", "↪️ Referido a otro especialista", "✏️ Otro motivo"], "reasons");
+eq(REASONS.map((r) => `${r.icon} ${r.title}`), ["✅ Cumplió objetivos", "🚪 Dejó de venir", "↪️ Referencia a otro especialista", "✏️ Otro motivo"], "reasons");
 eq(reasonLabel("goals"), "Cumplió objetivos", "reason label");
 eq(reasonLabel("other", "  se mudó de ciudad  "), "se mudó de ciudad", "other reason in the therapist's words");
 eq(clipReason("x".repeat(300)).length <= 200, true, "reason clipped to 200");
@@ -70,6 +72,12 @@ eq(ids("after_handoff"), ["ask", "note_same", "handoff_other", "baja", "menu", "
 eq(ids("after_note"), ["note_other", "baja", "menu", "done"], "after a note offers baja");
 eq(NEXT_OPTIONS.after_baja.map((o) => `${o.icon} ${o.title}`), ["🏁 Dar de baja a otro", "🏠 Menú principal", "✅ Es todo"], "after baja");
 eq(ASK_OPTIONS.map((o) => o.id), ["note_same", "baja", "menu"], "asking offers baja");
+
+// ---------------------------------------------------------------- review fixes
+eq(["dar de baja", "Dale de baja", "darla de baja por favor", "quiero darlo de baja", "baja"].map(wantsBaja), [true, true, true, true, true], "asks to discharge in own words");
+eq(["¿cuándo la dimos de baja?", "¿le bajó el dolor?", "bajó el dolor a 3", "nota de la sesión"].map(wantsBaja), [false, false, false, false], "questions and other text are not a discharge");
+eq(freeReason("se mudó de ciudad"), "se mudó de ciudad", "a typed reason counts as 'otro'");
+eq([freeReason("7"), freeReason(""), freeReason("ok")], [null, null, null], "a number, empty or one short word is not a reason");
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

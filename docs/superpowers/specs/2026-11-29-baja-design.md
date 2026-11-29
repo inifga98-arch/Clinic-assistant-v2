@@ -38,7 +38,7 @@ clinic, "¿Cuál de ellos?" when several match). Then:
 ¿Por qué termina el tratamiento de *Laura Méndez Ruiz*?
 1. ✅ Cumplió objetivos
 2. 🚪 Dejó de venir
-3. ↪️ Referido a otro especialista
+3. ↪️ Referencia a otro especialista
 4. ✏️ Otro motivo
 ```
 

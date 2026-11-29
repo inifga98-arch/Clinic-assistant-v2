@@ -104,7 +104,7 @@ export async function handleNewPatient(ctx: TherapistContext): Promise<AgentResu
         await sendText(phone, "Cancelado. No se cambió nada.");
         return done();
       }
-      await sendOptions(phone, `*${c.ownerName}* tenía el alta. ¿Reactivo su expediente?`, REACTIVATE_OPTIONS);
+      await sendOptions(phone, `Dimos de baja a *${c.ownerName}*. ¿Reactivo su expediente?`, REACTIVATE_OPTIONS);
       return state(step, c);
     }
 
@@ -176,7 +176,7 @@ async function decide(ctx: TherapistContext, c: Ctx, therapist: Therapist): Prom
       await sendOptions(phone, `Ese número ya es de *${owner.patient.full_name}*. ¿Qué hacemos?`, EXISTING_OPTIONS);
       return state("existing", { ownerId: owner.patient.id, ownerName: owner.patient.full_name });
     case "discharged":
-      await sendOptions(phone, `*${owner.patient.full_name}* tenía el alta. ¿Reactivo su expediente?`, REACTIVATE_OPTIONS);
+      await sendOptions(phone, `Dimos de baja a *${owner.patient.full_name}*. ¿Reactivo su expediente?`, REACTIVATE_OPTIONS);
       return state("discharged", { ownerId: owner.patient.id, ownerName: owner.patient.full_name });
     case "new": {
       const sameName = await sameNamePatient(therapist.clinic_id, name);

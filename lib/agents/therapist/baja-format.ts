@@ -10,7 +10,7 @@ export const BAJA_OPTION: Option = { id: "baja", title: "Dar de baja", icon: "�
 export const REASONS: Option[] = [
   { id: "goals", title: "Cumplió objetivos", icon: "✅" },
   { id: "left", title: "Dejó de venir", icon: "🚪" },
-  { id: "referred", title: "Referido a otro especialista", icon: "↪️" },
+  { id: "referred", title: "Referencia a otro especialista", icon: "↪️" },
   { id: "other", title: "Otro motivo", icon: "✏️" },
 ];
 
@@ -26,6 +26,23 @@ export function clipReason(text: string): string {
 export function reasonLabel(id: string, other = ""): string {
   if (id === "other") return clipReason(other);
   return REASONS.find((r) => r.id === id)?.title ?? clipReason(other);
+}
+
+/**
+ * The therapist asks to discharge in their own words or by voice ("dale de baja", "darla de baja"),
+ * inside the patient conversation. Questions ("¿cuándo la dimos de baja?") are not a request.
+ */
+export function wantsBaja(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (!t || /[?¿]/.test(t)) return false;
+  return /^baja\.?$/.test(t) || /\b(dar|da|dale|darle|darla|darlo|dame|demos|damos)\s+de\s+baja\b/.test(t);
+}
+
+/** A reason typed instead of picking a number: counts as "Otro motivo". Null for a number or a word too short. */
+export function freeReason(text: string): string | null {
+  const t = clipReason(text);
+  if (!t || /^\d+$/.test(t) || t.replace(/[^\p{L}]/gu, "").length < 4) return null;
+  return t;
 }
 
 /** The goodbye the patient gets; neutral (no congratulation) when they stopped coming. */
