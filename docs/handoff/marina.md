@@ -79,7 +79,15 @@ receiving therapist confirms. Show the assigned therapist from that column; it c
 day. For a handoff page, `loadHandoff` and `handoffMessages` in `lib/agents/therapist/handoff-store.ts`
 and `handoff-format.ts` already build the facts and sections the WhatsApp brief shows.
 
-## 7. How to work (same as everyone)
+## 7. Clinic onboarding (start here for the first screens)
+
+A new clinic can't start today: therapists are added by hand in SQL and patients one by one on
+WhatsApp. The design for the coordinator's onboarding screens (Equipo, Importar pacientes,
+Pendientes) is in `docs/superpowers/specs/2026-11-29-clinic-onboarding-design.md`. Migration
+`0005_staff_roles.sql` adds `therapists.role` (`therapist` / `coordinator`) and
+`therapists.is_admin`; only admins see those screens.
+
+## 8. How to work (same as everyone)
 
 Branch, test first, a fresh review before merging, green Vercel check, verify on the deployed
 site (`docs/how-we-build.md`). If the CRM ever needs to write (addenda, patient edits), write

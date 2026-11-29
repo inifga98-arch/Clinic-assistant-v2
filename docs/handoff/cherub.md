@@ -104,3 +104,13 @@ filled the date of birth is not asked for it; a check script covers parsing and 
 The WhatsApp sender registration (under the clinic's Meta Business account), the welcome and
 reminder templates, the reminder schedule, P-7, P-9 and the red-flag alert outside the 24 h
 window. Piece 2 above can be built and tested now; it doesn't depend on any of them.
+
+## 5. Two asks from Flow F and clinic onboarding (29 Nov 2026)
+
+- **One generic therapist-notice template** (e.g. "Bitácora: {{1}}") instead of an alert-only one.
+  The red-flag alert outside the 24 h window uses it, and so does Flow F's "🔄 *X* pasó a cargo de
+  Y" notice to the previous therapist (`lib/agents/therapist/handoff.ts`, today plain text).
+- **`sendWelcomeTemplate(patientId)`**, a server function the CRM can call for patients a
+  coordinator imported (`docs/superpowers/specs/2026-11-29-clinic-onboarding-design.md`). It only
+  ever sends the approved welcome template (`TWILIO_TEMPLATE_WELCOME`), never free text, and the
+  patient's reply continues in your welcome flow as today.
