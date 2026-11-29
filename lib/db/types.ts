@@ -22,6 +22,10 @@ export interface Therapist {
   phone: string | null;
   email: string | null;
   active: boolean;
+  /** Migration 0005. A coordinator uses the CRM only and has no phone. */
+  role: "therapist" | "coordinator";
+  /** Migration 0005. May use the CRM onboarding screens (staff, patient import). */
+  is_admin: boolean;
   created_at: Timestamp;
 }
 
