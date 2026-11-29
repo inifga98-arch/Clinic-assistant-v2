@@ -3,7 +3,7 @@
 
 import type { Option } from "../../whatsapp/options";
 
-export type NextStepKind = "after_eval" | "after_note" | "after_later" | "after_prep";
+export type NextStepKind = "after_eval" | "after_note" | "after_later" | "after_prep" | "after_handoff";
 
 const MENU: Option = { id: "menu", title: "Menú principal", icon: "🏠" };
 const DONE: Option = { id: "done", title: "Es todo", icon: "✅" };
@@ -21,12 +21,20 @@ export const NEXT_OPTIONS: Record<NextStepKind, Option[]> = {
     MENU,
     DONE,
   ],
+  // After a handoff brief: dig into the record, the session itself, or the next patient to take over.
+  after_handoff: [
+    { id: "ask", title: "Preguntar sobre su historial", icon: "💬" },
+    { id: "note_same", title: "Nota de esta sesión", icon: "📝" },
+    { id: "handoff_other", title: "Otro traspaso", icon: "🔄" },
+    MENU,
+    DONE,
+  ],
 };
 
 export const DONE_TEXT = "Listo. Aquí estoy cuando me necesites.";
 
 /** One message: what was just done, then the question. */
 export function nextStepText(kind: NextStepKind, lead: string, patientName: string | null): string {
-  const question = (kind === "after_eval" || kind === "after_prep") && patientName ? `¿Algo más con *${patientName}*?` : "¿Algo más?";
+  const question = (kind === "after_eval" || kind === "after_prep" || kind === "after_handoff") && patientName ? `¿Algo más con *${patientName}*?` : "¿Algo más?";
   return `${lead}\n\n${question}`;
 }

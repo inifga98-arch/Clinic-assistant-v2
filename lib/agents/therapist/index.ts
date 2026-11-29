@@ -3,6 +3,7 @@ import type { AgentResult, TherapistContext } from "@/lib/agents/types";
 import { matchOption, normalizeText, sendOptions, sendText, type Option } from "@/lib/whatsapp/send";
 import { ASK_FLOW, handleAsk, startAsk } from "./ask";
 import { ASK_OPTIONS, isQuestion } from "./ask-format";
+import { HANDOFF_FLOW, handleHandoff, startHandoff } from "./handoff";
 import { handleInitialEval, startInitialEval } from "./initial-eval";
 import { handleNewPatient, startNewPatient } from "./new-patient";
 import { NEXT_FLOW } from "./next-step";
@@ -15,9 +16,8 @@ import { handleSessionNote, startSessionNote, startSessionNoteFor } from "./sess
 // E (prep a session), F (handoff). See docs/prd.md "Happy flows" and "Therapist agent".
 //
 // Shows the menu (T-1) and hands each choice to its flow (one file per flow in this folder).
-// Built: Flow A (new-patient.ts, initial-eval.ts), Flow B (session-note.ts), Flow E (prep.ts, then
-// ask.ts for questions about the patient's record).
-// Still a placeholder: F.
+// Built: Flow A (new-patient.ts, initial-eval.ts), Flow B (session-note.ts), Flow E (prep.ts),
+// Flow F (handoff.ts); after E and F, ask.ts answers questions about the patient's record.
 
 export const MENU: Option[] = [
   { id: "new_patient", title: "Nuevo paciente", icon: "🆕" },
@@ -49,9 +49,7 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
     if (choice.id === "new_patient") return startNewPatient(ctx);
     if (choice.id === "initial_eval") return startInitialEval(ctx);
     if (choice.id === "prep") return startPrep(ctx);
-    // TODO(Person 1): flow F.
-    await sendText(message.phone, `«${choice.title}» todavía está en construcción.`);
-    return { nextState: null };
+    return startHandoff(ctx);
   }
 
   if (state?.flow === NEXT_FLOW) {
@@ -69,11 +67,12 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
       if (patient) return startSessionNoteFor(ctx, patient);
     }
     if (pick?.id === "prep_other") return startPrep(ctx);
+    if (pick?.id === "handoff_other") return startHandoff(ctx);
     const patientId = String(state.context.patientId ?? "");
     if (pick?.id === "ask" && patientId) return startAsk(ctx, patientId, false);
     // After a brief, a question typed or spoken straight away starts the conversation about that patient.
     const spoken = message.media.some((m) => m.contentType.startsWith("audio/"));
-    if (!pick && kind === "after_prep" && patientId && (spoken || isQuestion(message.body))) return startAsk(ctx, patientId, true);
+    if (!pick && (kind === "after_prep" || kind === "after_handoff") && patientId && (spoken || isQuestion(message.body))) return startAsk(ctx, patientId, true);
     if (pick) return startSessionNote(ctx);
     return handleTherapistMessage({ ...ctx, state: null });
   }
@@ -82,6 +81,7 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
   if (state?.flow === "new_patient") return handleNewPatient(ctx);
   if (state?.flow === "initial_eval") return handleInitialEval(ctx);
   if (state?.flow === "prep") return handlePrep(ctx);
+  if (state?.flow === HANDOFF_FLOW) return handleHandoff(ctx);
   if (state?.flow === ASK_FLOW) {
     const pick = matchOption(message.buttonPayload ?? message.body, ASK_OPTIONS);
     if (pick?.id === "menu") return showMenu(ctx, `¿Qué quieres hacer, ${firstName}?`);
