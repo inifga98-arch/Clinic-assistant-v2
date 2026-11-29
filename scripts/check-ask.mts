@@ -165,7 +165,7 @@ const withOptions = [huge, "", "Escribe o di otra pregunta, o:", ...ASK_OPTIONS.
 eq(withOptions.length <= 1600, true, `answers: the longest answer and options fit one message (${withOptions.length})`);
 
 eq(askIntro("Laura Méndez Ruiz"), "💬 Pregúntame lo que quieras sobre *Laura Méndez Ruiz*: sesiones, plan, dolor, ejercicios… por texto o nota de voz.", "intro");
-eq(ASK_OPTIONS.map((o) => `${o.icon} ${o.title}`), ["📝 Nota de esta sesión", "🏠 Menú principal"], "options while asking");
+eq(ASK_OPTIONS.map((o) => `${o.icon} ${o.title}`), ["📝 Nota de esta sesión", "🏁 Dar de baja", "🏠 Menú principal"], "options while asking");
 
 eq([isQuestion("¿desde cuándo le duele?"), isQuestion("cómo iba la flexión al principio"), isQuestion("hola"), isQuestion("ok"), isQuestion("gracias")], [true, true, false, false, false], "a typed question vs a greeting or a word");
 

@@ -280,7 +280,7 @@ eq(nextStepText("after_eval", "✅ Valoración inicial guardada en el expediente
 eq(nextStepText("after_note", "Guardado.", null), ["Guardado.", "", "¿Algo más?"].join("\n"), "next: after a note");
 eq(NEXT_OPTIONS.after_eval.map((o) => `${o.icon} ${o.title}`), ["📝 Nota de esta sesión", "🏠 Menú principal", "✅ Es todo"],
   "next: options after an evaluation");
-eq(NEXT_OPTIONS.after_note.map((o) => `${o.icon} ${o.title}`), ["📝 Nota de otro paciente", "🏠 Menú principal", "✅ Es todo"],
+eq(NEXT_OPTIONS.after_note.map((o) => `${o.icon} ${o.title}`), ["📝 Nota de otro paciente", "🏁 Dar de baja", "🏠 Menú principal", "✅ Es todo"],
   "next: options after a note");
 eq(NEXT_OPTIONS.after_later.map((o) => o.title), ["Nota de sesión", "Menú principal", "Es todo"], "next: options after Después");
 

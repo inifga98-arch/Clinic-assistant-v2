@@ -211,7 +211,7 @@ eq(prepFacts.includes("Plan de casa actual: Sentadilla en pared 3×10, diario; E
 eq(prepFacts.includes("Diagnóstico: Síndrome patelofemoral derecho"), true, "facts: diagnosis");
 
 // ---------------------------------------------------------------- next step and schema
-eq(NEXT_OPTIONS.after_prep.map((o) => `${o.icon} ${o.title}`), ["💬 Preguntar sobre su historial", "📝 Nota de esta sesión", "📋 Preparar otra", "🏠 Menú principal", "✅ Es todo"], "next step after prep");
+eq(NEXT_OPTIONS.after_prep.map((o) => `${o.icon} ${o.title}`), ["💬 Preguntar sobre su historial", "📝 Nota de esta sesión", "📋 Preparar otra", "🏁 Dar de baja", "🏠 Menú principal", "✅ Es todo"], "next step after prep");
 eq(nextStepText("after_prep", "brief", "Laura Méndez Ruiz"), "brief\n\n¿Algo más con *Laura Méndez Ruiz*?", "next step names the patient");
 let schemaOk = true;
 try { zodResponseFormat(PrepBriefSchema, "prep_brief"); } catch { schemaOk = false; }
