@@ -97,7 +97,7 @@ enviarle el mensaje." (same honest wording as Flow F: only a synchronous failure
 - **Migration 0006** (additive): `patients.discharged_at timestamptz`, `patients.discharge_reason
   text`; `plans.status` also allows `ended`; the function. Applied in the Supabase SQL editor
   **before merging**, since the new code calls it.
-- The reason is stored as a fixed label ("Cumplió objetivos", "Dejó de venir", "Referido a otro
+- The reason is stored as a fixed label ("Cumplió objetivos", "Dejó de venir", "Referencia a otro
   especialista") or the therapist's own line, clipped to 200 characters.
 - Flow A's reactivation stays as is: `status` back to `active`; `discharged_at` keeps the last
   discharge as history. The ended plan stays ended (the next note creates a new plan).
