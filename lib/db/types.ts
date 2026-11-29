@@ -48,6 +48,9 @@ export interface Patient {
   reminders_opt_in: boolean;
   /** Short reason the therapist gave at registration (Flow A); not a diagnosis. */
   intake_reason: string | null;
+  /** Migration 0006. The last "Dar de baja"; kept if the patient comes back. */
+  discharged_at: Timestamp | null;
+  discharge_reason: string | null;
   created_at: Timestamp;
 }
 
