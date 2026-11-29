@@ -32,8 +32,9 @@ clinical record it can search, hand over and print.
 ## Status
 
 - Therapist agent: Flow A (new patient + initial evaluation from photos of the clinic's form or
-  voice), Flow B (session note + home plan) and Flow E (session prep brief, then questions about
-  the patient's record) are live on WhatsApp. Flow F (handoff) is next.
+  voice), Flow B (session note + home plan), Flow E (session prep brief) and Flow F (patient
+  handoff: onboarding brief and optional reassignment) are built; after E and F the therapist can
+  ask questions about the patient's record.
 - Patient agent: consent, check-ins, activity logs, red flags and opt-out are built; templates,
   the reminder schedule and patient self-completion of details are next
   ([docs/handoff/cherub.md](docs/handoff/cherub.md)).

@@ -3,6 +3,7 @@ import { zodResponseFormat } from "openai/helpers/zod";
 import { HandoffSchema } from "../lib/ai/handoff-schema.ts";
 import {
   AI_FAILED,
+  NOTHING_CONFIRMED,
   REASSIGN_OPTIONS,
   ageOn,
   groundHandoff,
@@ -10,6 +11,7 @@ import {
   notifyText,
   reassignText,
   reassignedText,
+  reassignAnswer,
   type HandoffFacts,
 } from "../lib/agents/therapist/handoff-format.ts";
 import { NEXT_OPTIONS, nextStepText } from "../lib/agents/therapist/next-step-format.ts";
@@ -104,7 +106,7 @@ const e = handoffMessages(empty, { timeline: [], worked: [], precautions: [], op
 has(e[0], "Sin terapeuta asignado", "empty: no owner");
 has(e[0], "Sin notas confirmadas.", "empty: no notes");
 has(e[1], "📋 Sin plan activo.", "empty: no plan");
-has(e[2], "Sin alertas ni precauciones en el expediente.", "empty: no precautions");
+has(e[2], "No encontré alertas ni precauciones en el expediente.", "empty: no precautions");
 for (const [i, m] of e.entries()) {
   for (const heading of ["📖 *Evolución:*", "✅ *Lo que ha funcionado:*", "📊 *Cumplimiento:*", "🏃 *Actividad:*", "💡 *Preguntas"]) {
     hasNot(m, heading, `empty m${i + 1}`);
@@ -137,6 +139,24 @@ eq(big.length, 3, "long: three messages");
 eq(big.map((m) => m.length <= 1600), [true, true, true], "long: each ≤ 1,600");
 has(big[2], "⚠️ *Precauciones:*", "long: m3 present");
 has(big[2], "💡 *Preguntas abiertas", "long: open questions kept");
+
+// ---------------------------------------------------------------- review fixes
+// Realistic statement lengths: "Lo que ha funcionado" must not be pushed out of message 1.
+const st = (n: number) => ({ text: `${"La flexión de rodilla mejoró con terapia manual y ejercicio ".repeat(4).slice(0, n)}`, sources: ["nota 20 nov", "nota 6 nov", "valoración 3 nov"] });
+const realAi = { timeline: Array.from({ length: 5 }, () => st(200)), worked: Array.from({ length: 3 }, () => st(200)), precautions: [], openQuestions: [] };
+const real1 = handoffMessages(facts, realAi)[0];
+has(real1, "✅ *Lo que ha funcionado:*", "fix: worked survives long timeline");
+eq(real1.length <= 1600, true, "fix: m1 still fits");
+// No claim of "no precautions" when the AI didn't run or returned nothing checkable.
+const noFlags = { ...facts, flags: [] };
+has(handoffMessages(noFlags, null)[2], "⚠️ Sin alertas en los registros del paciente.", "fix: ai failed → only alerts claimed");
+hasNot(handoffMessages(noFlags, null)[2], "precauciones en el expediente", "fix: ai failed → no precautions claim");
+has(handoffMessages(noFlags, { timeline: [], worked: [], precautions: [], openQuestions: [] })[2], "⚠️ No encontré alertas ni precauciones en el expediente.", "fix: ai empty wording");
+// Everything dropped by the guards leaves a trace in message 1.
+has(handoffMessages(facts, { timeline: [], worked: [], precautions: [], openQuestions: [] })[0], NOTHING_CONFIRMED, "fix: all dropped → notice");
+// Typed yes/no words answer the reassign question.
+eq(["si", "Sí", "SI", "sí.", "No", "no gracias", "¿sí?", "si, a mi cargo"].map(reassignAnswer), ["yes", "yes", "yes", "yes", "no", "no", null, "yes"], "fix: reassign words");
+eq(["si tolera correr hoy", "no ha mejorado", "sí ya mejoró la rodilla"].map(reassignAnswer), [null, null, null], "fix: sentences are not answers");
 
 // ---------------------------------------------------------------- reassign texts
 eq(REASSIGN_OPTIONS.map((o) => o.id), ["yes", "no"], "reassign: options");

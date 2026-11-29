@@ -72,7 +72,14 @@ Include the initial evaluation (when confirmed) before the session notes, in the
 order, with the therapist's name and cédula and a signature line, so the printed record matches
 what the clinic files today.
 
-## 6. How to work (same as everyone)
+## 6. Handoff page (C-9, P2) and the assigned therapist
+
+Flow F (patient handoff, WhatsApp) can change `patients.assigned_therapist_id`, only after the
+receiving therapist confirms. Show the assigned therapist from that column; it can change any
+day. For a handoff page, `loadHandoff` and `handoffMessages` in `lib/agents/therapist/handoff-store.ts`
+and `handoff-format.ts` already build the facts and sections the WhatsApp brief shows.
+
+## 7. How to work (same as everyone)
 
 Branch, test first, a fresh review before merging, green Vercel check, verify on the deployed
 site (`docs/how-we-build.md`). If the CRM ever needs to write (addenda, patient edits), write

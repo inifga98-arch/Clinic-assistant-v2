@@ -7,7 +7,7 @@ import { deleteTwilioMedia } from "@/lib/whatsapp/media";
 import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { startAsk } from "./ask";
 import { isQuestion } from "./ask-format";
-import { REASSIGN_OPTIONS, groundHandoff, handoffMessages, notifyText, reassignText, reassignedText, type HandoffAiGrounded } from "./handoff-format";
+import { REASSIGN_OPTIONS, groundHandoff, reassignAnswer, handoffMessages, notifyText, reassignText, reassignedText, type HandoffAiGrounded } from "./handoff-format";
 import { loadHandoff, reassign, therapistById } from "./handoff-store";
 import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
@@ -118,15 +118,15 @@ async function sendHandoff(ctx: TherapistContext, patientId: string): Promise<Ag
   }
   const [m1, m2, m3] = handoffMessages(facts, ai);
   const mine = patient.assigned_therapist_id === ctx.therapist.id;
-  for (const m of mine ? [m1, m2] : [m1, m2, m3]) {
+  for (const m of [m1, m2, m3]) {
     await sendText(phone, m).catch((err) => console.error("[handoff] a brief message failed", patient.id, err));
   }
-  if (mine) return offerNextStep(phone, "after_handoff", m3, patient);
+  if (mine) return offerNextStep(phone, "after_handoff", `*${patient.full_name}* ya está a tu cargo.`, patient);
   return askReassign(phone, patient, facts.therapistName);
 }
 
-async function askReassign(phone: string, patient: Patient, ownerName: string | null): Promise<AgentResult> {
-  await sendOptions(phone, reassignText(patient.full_name, ownerName), REASSIGN_OPTIONS);
+async function askReassign(phone: string, patient: Patient, ownerName: string | null, again = false): Promise<AgentResult> {
+  await sendOptions(phone, `${again ? "Responde 1 o 2. " : ""}${reassignText(patient.full_name, ownerName)}`, REASSIGN_OPTIONS);
   return state("confirm_reassign", { patientId: patient.id, ownerId: patient.assigned_therapist_id });
 }
 
@@ -139,13 +139,14 @@ async function handleReassign(ctx: TherapistContext, c: HandoffState): Promise<A
     return { nextState: null };
   }
 
-  const pick = matchOption(message.buttonPayload ?? message.body, REASSIGN_OPTIONS);
+  const typed = reassignAnswer(message.body);
+  const pick = typed ? { id: typed } : matchOption(message.buttonPayload ?? message.body, REASSIGN_OPTIONS);
   if (!pick) {
     // A follow-up question right after the brief: answer it; the patient stays where they are.
     const spoken = message.media.some((m) => m.contentType.startsWith("audio/"));
     if (spoken || isQuestion(message.body)) return startAsk(ctx, patient.id, true);
     const owner = patient.assigned_therapist_id ? await therapistById(patient.assigned_therapist_id) : null;
-    return askReassign(phone, patient, owner?.full_name ?? null);
+    return askReassign(phone, patient, owner?.full_name ?? null, true);
   }
   if (pick.id === "no") {
     return offerNextStep(phone, "after_handoff", `Listo, *${patient.full_name}* sigue con su terapeuta actual.`, patient);

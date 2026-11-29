@@ -38,6 +38,8 @@ export interface HandoffAiGrounded {
 }
 
 export const AI_FAILED = "No pude redactar la evolución; usa 💬 para preguntar.";
+/** The model answered but no statement passed the checks. */
+export const NOTHING_CONFIRMED = "No pude confirmar la evolución en el expediente; usa 💬 para preguntar.";
 export const OPEN_QUESTIONS_LABEL = "💡 *Preguntas abiertas (sugerencia de la IA, no es del expediente):*";
 /** Each message is sent alone (1,600 characters); leave room. */
 export const HANDOFF_MAX = 1400;
@@ -106,15 +108,16 @@ export function handoffMessages(f: HandoffFacts, ai: HandoffAiGrounded | null): 
       ? `${n.count} ${n.count === 1 ? "sesión" : "sesiones"} (${shortDate(n.last!)})`
       : `${n.count} sesiones (${shortDate(n.first!)} – ${shortDate(n.last!)}) · última: ${shortDate(n.last!)}`;
   const owner = f.therapistName ? `A cargo de: ${f.therapistName}` : "Sin terapeuta asignado";
-  const m1 = fit([
-    { items: [`🔄 *Traspaso · ${f.name}*`, ...(id ? [id] : []), `${owner} · ${notes}`] },
-    ...(ai
-      ? [
-          { head: "📖 *Evolución:*", items: ai.timeline.map(bullet), gap: true },
-          { head: "✅ *Lo que ha funcionado:*", items: ai.worked.map(bullet), gap: true },
-        ]
-      : [{ items: [AI_FAILED], gap: true }]),
-  ]);
+  const header: Section = { items: [`🔄 *Traspaso · ${f.name}*`, ...(id ? [id] : []), `${owner} · ${notes}`] };
+  let m1: string;
+  if (!ai || (!ai.timeline.length && !ai.worked.length)) {
+    m1 = fit([header, { items: [ai ? NOTHING_CONFIRMED : AI_FAILED], gap: true }]);
+  } else {
+    // "Lo que ha funcionado" gets its own room so a long evolution can't push it out.
+    const worked = fit([{ head: "✅ *Lo que ha funcionado:*", items: ai.worked.map(bullet) }], HANDOFF_MAX / 3);
+    const top = fit([header, { head: "📖 *Evolución:*", items: ai.timeline.map(bullet), gap: true }], HANDOFF_MAX - worked.length - 2);
+    m1 = [top, worked].filter(Boolean).join("\n\n");
+  }
 
   // 2. What they do now.
   const plan: Section = f.plan
@@ -140,10 +143,22 @@ export function handoffMessages(f: HandoffFacts, ai: HandoffAiGrounded | null): 
   const questionsText = fit([{ head: OPEN_QUESTIONS_LABEL, items: questions }], HANDOFF_MAX / 2);
   const precautionsText = precautions.length
     ? fit([{ head: "⚠️ *Precauciones:*", items: precautions }], HANDOFF_MAX - questionsText.length - 2)
-    : "⚠️ Sin alertas ni precauciones en el expediente.";
+    : ai
+      ? "⚠️ No encontré alertas ni precauciones en el expediente."
+      : "⚠️ Sin alertas en los registros del paciente."; // the AI didn't run: say nothing about the rest of the record
   const m3 = [precautionsText, questionsText].filter(Boolean).join("\n\n");
 
   return [m1, m2, m3];
+}
+
+const YES = new Set(["si", "si por favor", "si claro", "claro", "si a mi cargo", "a mi cargo"]);
+const NO = new Set(["no", "no gracias", "solo consultar", "no solo consultar"]);
+/** A typed answer to the reassign question ("Sí", "no gracias"); null for anything else, including sentences. */
+export function reassignAnswer(text: string): "yes" | "no" | null {
+  const t = text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (t.includes("?")) return null;
+  const words = t.replace(/[.,!¡;:]/g, " ").replace(/\s+/g, " ").trim();
+  return YES.has(words) ? "yes" : NO.has(words) ? "no" : null;
 }
 
 export function reassignText(patientName: string, ownerName: string | null): string {
