@@ -86,6 +86,11 @@ export function exerciseSummary(
   return out;
 }
 
+/** A patient's comment on one line (the patient side saves "summary\nPaciente: «…»"). */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /** One compact line per activity log: "correr 25 min, dolor 5/10 frente de la rodilla desde el min 20". */
 export function describeActivity(a: ActivityLogLite): string {
   let s = a.activity.trim();
@@ -111,7 +116,7 @@ export function activityLines(logs: ActivityLogLite[], max = 3): { lines: string
     more: Math.max(0, plain.length - max),
     flags: newest
       .filter((a) => a.red_flag)
-      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${a.comment.trim()}` : describeActivity(a))),
+      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${oneLine(a.comment)}` : describeActivity(a))),
   };
 }
 
@@ -136,6 +141,9 @@ const normalizeUnits = (text: string) =>
 /** Spanish number words; allowed only when the same word is in the facts ("los dos ejercicios"). */
 const NUMBER_WORDS =
   /\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|diecis[eé]is|diecisiete|dieciocho|diecinueve|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|noventa|cien|ciento)\b/gi;
+
+/** "no había", "sin pérdida", "nunca hizo": the negation and the word after it. */
+const NEGATION = /(?<![\p{L}])(no|sin|nunca)\s+(\p{L}+)/gu;
 
 /** Dates relative to today can't be checked against the record ("ayer", "hace 3 días"). */
 const RELATIVE_DATE = /\b(ayer|anteayer|antier|hoy|mañana|semana pasada|mes pasado|esta semana|este mes|hace\s+\S+)\b/i;
@@ -162,6 +170,11 @@ export function groundedLine(line: string | null | undefined, factsText: string)
   if (RELATIVE_DATE.test(t)) return null;
   const body = factsBody(factsText);
   const lower = body.toLowerCase();
+  // A negation must be written in the facts: "no había pérdida de fuerza" when the note says
+  // 4/5 is a false claim with no number to catch it (pilot rehearsal).
+  for (const [, neg, word] of t.toLowerCase().matchAll(NEGATION)) {
+    if (!new RegExp(`(^|[^\\p{L}])${neg}\\s+${word}($|[^\\p{L}])`, "u").test(lower)) return null;
+  }
   for (const word of t.match(NUMBER_WORDS) ?? []) {
     if (!new RegExp(`\\b${word.toLowerCase()}\\b`).test(lower)) return null;
   }

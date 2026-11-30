@@ -23,7 +23,9 @@ export const SUGGESTION_LABEL = "💡 *Sugerencia de la IA (no es del expediente
 
 const MAX_STATEMENTS = 6;
 /** Advice phrased as a fact ("debe ser prioridad", "se recomienda"): it belongs in the 💡 suggestion. */
-const ADVICE = /\b(debe|deben|deber[ií]a|deber[ií]an|se recomienda|recomiendo|recomendable|conviene|sugiero|se sugiere|es importante|hay que|prioridad|priorizar)\b/i;
+// "Recomienda revisar…", "Evitar nadar…" (pilot rehearsal) are advice too, unless the record says them.
+const ADVICE =
+  /\b(debe|deben|deber[ií]a|deber[ií]an|se recomienda|recomienda|recomiendan|recomiendo|recomendable|conviene|sugiero|sugiere|sugieren|se sugiere|es importante|hay que|prioridad|priorizar|evitar|evite|suspender|suspenda)\b/i;
 /** The answer goes with ASK_PROMPT and the options in one message (1,600 characters). */
 export const ANSWER_MAX = 1400;
 

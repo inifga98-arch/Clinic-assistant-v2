@@ -3,7 +3,7 @@ import type { AgentResult, ConversationState, TherapistContext } from "@/lib/age
 import { clinicToday } from "@/lib/agents/patient/time";
 import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import { db } from "@/lib/db/server";
-import type { Patient } from "@/lib/db/types";
+import type { ActivityLog, Patient } from "@/lib/db/types";
 import { deleteTwilioMedia } from "@/lib/whatsapp/media";
 import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { REASONS, alreadyText, freeReason, bajaCard, confirmOptions, doneText, patientMessage, reasonLabel } from "./baja-format";
@@ -12,6 +12,7 @@ import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
 import { clinicPatients, recentPatients } from "./patient-picker";
 import { getPatient } from "./patient-store";
+import { describeActivity, oneLine } from "./prep-logic";
 
 // "Dar de baja": discharge a patient. Owner: Person 1.
 // Design: docs/superpowers/specs/2026-11-29-baja-design.md. From the menu (pick the patient) or
@@ -20,6 +21,8 @@ import { getPatient } from "./patient-store";
 
 export const BAJA_FLOW = "baja";
 const MAX_SHOWN = 8;
+/** An alert this recent is shown on the card before discharging. */
+const ALERT_DAYS = 14;
 
 type Step = "pick_patient" | "disambiguate" | "reason" | "other_reason" | "confirm";
 interface BajaState {
@@ -170,13 +173,25 @@ async function handleOtherReason(ctx: TherapistContext, patient: Patient): Promi
 const canNotify = (p: Patient) => !!p.phone && !!p.consent_at;
 
 async function showCard(ctx: TherapistContext, patient: Patient, reason: string, left: boolean): Promise<AgentResult> {
-  const [owner, lastNote, plan, clinicName] = await Promise.all([
+  const since = new Date(Date.now() - ALERT_DAYS * 24 * 3600 * 1000).toISOString();
+  const [owner, lastNote, plan, clinicName, alert] = await Promise.all([
     patient.assigned_therapist_id ? therapistById(patient.assigned_therapist_id) : Promise.resolve(null),
     db().from("sessions").select("session_at").eq("patient_id", patient.id).eq("status", "confirmed").order("session_at", { ascending: false }).limit(1),
     db().from("plans").select("start_date").eq("patient_id", patient.id).eq("status", "active").maybeSingle(),
     clinicNameOf(patient.clinic_id),
+    db()
+      .from("activity_logs")
+      .select("activity, duration_min, pain_nprs, pain_location, onset_min, red_flag, comment, logged_at")
+      .eq("patient_id", patient.id)
+      .eq("red_flag", true)
+      .gte("logged_at", since)
+      .order("logged_at", { ascending: false })
+      .limit(1),
   ]);
-  if (lastNote.error || plan.error) throw new Error(`baja: could not load the card: ${(lastNote.error ?? plan.error)!.message}`);
+  for (const res of [lastNote, plan, alert]) {
+    if (res.error) throw new Error(`baja: could not load the card: ${res.error.message}`);
+  }
+  const flag = (alert.data?.[0] ?? null) as ActivityLog | null;
   const card = bajaCard({
     name: patient.full_name,
     firstName: patient.full_name.split(" ")[0],
@@ -187,6 +202,12 @@ async function showCard(ctx: TherapistContext, patient: Patient, reason: string,
     canNotify: canNotify(patient),
     clinicName,
     left,
+    alert: flag
+      ? {
+          date: clinicToday(new Date(flag.logged_at)).date,
+          text: flag.comment?.trim() ? `${describeActivity(flag)}: ${oneLine(flag.comment)}` : describeActivity(flag),
+        }
+      : null,
   });
   await sendOptions(ctx.message.phone, card, confirmOptions(canNotify(patient)));
   return state("confirm", { patientId: patient.id, reason, left });

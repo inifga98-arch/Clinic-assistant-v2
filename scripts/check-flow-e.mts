@@ -224,6 +224,16 @@ eq(schemaOk, true, "AI schema is valid for Structured Outputs");
   eq(full.length <= 1600, true, `brief at its cap + options fits (${full.length})`);
 }
 
+// ---------------------------------------------------------------- rehearsal fixes
+// The patient side saves alert comments on two lines; the brief shows them on one.
+const twoLine = activityLines([{ activity: "Caer de la bicicleta", duration_min: null, pain_nprs: null, pain_location: null, onset_min: null, red_flag: true,
+  comment: "No puede levantar el brazo." + String.fromCharCode(10) + "Paciente: «me caí de la bici»", logged_at: "2026-11-29T20:00:00Z" }]);
+eq(twoLine.flags[0].includes(String.fromCharCode(10)), false, "alerts: a two-line comment becomes one line");
+// A negation must be written in the facts ("no había pérdida de fuerza" when the note says 4/5).
+eq(groundedLine("No había pérdida de fuerza antes de la caída", "1. Supraespinoso 4/5."), null, "guard: invented negation dropped");
+eq(groundedLine("No hizo la sentadilla 2 veces", "1. No hizo la sentadilla 2 veces."), "No hizo la sentadilla 2 veces", "guard: a negation in the facts is kept");
+eq(groundedLine("Sin dolor al correr", "1. Correr 20 min, sin dolor."), "Sin dolor al correr", "guard: 'sin' in the facts is kept");
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

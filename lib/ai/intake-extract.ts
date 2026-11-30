@@ -4,7 +4,7 @@ import type { ChatCompletionContentPart } from "openai/resources/chat/completion
 import { reconcileReadings } from "@/lib/agents/therapist/intake-logic";
 import { optionalEnv } from "@/lib/env";
 import { EvaluationExtraction, EvaluationRevision, RegistrationExtraction } from "./intake-schema";
-import { openai } from "./openai";
+import { parseChecked } from "./openai";
 
 // Flow A AI calls. The model only reads and fills in; code decides what is missing, what to show
 // and when to save (lib/agents/therapist/new-patient.ts, initial-eval.ts).
@@ -39,7 +39,7 @@ export async function extractRegistration(
   const user = current
     ? `Datos actuales (JSON): ${JSON.stringify(current)}\nCorrección del terapeuta: ${text}\nDevuelve los datos con la corrección aplicada; lo demás igual.`
     : `Mensaje del terapeuta: ${text}`;
-  const completion = await openai().chat.completions.parse({
+  const completion = await parseChecked({
     model: model(),
     messages: [
       {
@@ -52,7 +52,7 @@ export async function extractRegistration(
       { role: "user", content: user },
     ],
     response_format: zodResponseFormat(RegistrationExtraction, "registration"),
-  });
+  }, undefined, true); // saved into the record: retry garbled output
   return parsed(completion.choices[0]?.message.parsed);
 }
 
@@ -96,7 +96,7 @@ async function readOnce(
               .join("\n\n")}`,
           },
         ];
-  const completion = await openai().chat.completions.parse({
+  const completion = await parseChecked({
     model: model(),
     messages: [
       {
@@ -111,7 +111,7 @@ async function readOnce(
       { role: "user", content },
     ],
     response_format: zodResponseFormat(EvaluationExtraction, "evaluation"),
-  });
+  }, undefined, true); // saved into the record: retry garbled output
   return parsed(completion.choices[0]?.message.parsed);
 }
 
@@ -121,7 +121,7 @@ export async function reviseEvaluation(
   instruction: string,
   patientName: string,
 ): Promise<EvaluationRevision> {
-  const completion = await openai().chat.completions.parse({
+  const completion = await parseChecked({
     model: model(),
     messages: [
       {
@@ -140,6 +140,6 @@ export async function reviseEvaluation(
       },
     ],
     response_format: zodResponseFormat(EvaluationRevision, "evaluation_revision"),
-  });
+  }, undefined, true); // saved into the record: retry garbled output
   return parsed(completion.choices[0]?.message.parsed);
 }

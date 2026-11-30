@@ -79,6 +79,15 @@ eq(["¿cuándo la dimos de baja?", "¿le bajó el dolor?", "bajó el dolor a 3",
 eq(freeReason("se mudó de ciudad"), "se mudó de ciudad", "a typed reason counts as 'otro'");
 eq([freeReason("7"), freeReason(""), freeReason("ok")], [null, null, null], "a number, empty or one short word is not a reason");
 
+// ---------------------------------------------------------------- rehearsal fixes
+const withAlert = bajaCard({
+  name: "Mateo Ensayo Ruiz", firstName: "Mateo", reason: "Dejó de venir", ownerName: "Terapeuta Simulador 2",
+  lastNote: "2026-11-29", planStart: "2026-11-29", canNotify: true, clinicName: "Clínica Bosques", left: true,
+  alert: { date: "2026-11-29", text: "Caer de la bicicleta: no puede levantar el brazo" },
+});
+has(withAlert, "⚠️ Alerta reciente (29 nov): Caer de la bicicleta: no puede levantar el brazo. Revísala antes de darle de baja.", "card warns about a recent alert");
+hasNot(card, "Alerta reciente", "card without alerts has no warning");
+
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);

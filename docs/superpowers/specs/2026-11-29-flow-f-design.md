@@ -79,7 +79,7 @@ A cargo de: Terapeuta Simulador · 6 sesiones (3 nov – 20 nov) · última: 20 
 Then, if the patient isn't already theirs:
 
 ```
-¿Quieres que *Laura Méndez Ruiz* quede a tu cargo? Ahora la atiende Terapeuta Simulador.
+¿Quieres que *Laura Méndez Ruiz* quede a tu cargo? Ahora está con Terapeuta Simulador.
 1. ✅ Sí, a mi cargo
 2. 👀 No, solo consultar
 ```
