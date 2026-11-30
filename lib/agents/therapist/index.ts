@@ -5,6 +5,7 @@ import { ASK_FLOW, handleAsk, startAsk } from "./ask";
 import { ASK_OPTIONS, isQuestion } from "./ask-format";
 import { BAJA_FLOW, handleBaja, startBaja, startBajaFor } from "./baja";
 import { wantsBaja } from "./baja-format";
+import { FRONT_DOOR_FLOW, frontDoor, handleFrontDoor } from "./front-door";
 import { HANDOFF_FLOW, handleHandoff, startHandoff } from "./handoff";
 import { handleInitialEval, startInitialEval } from "./initial-eval";
 import { handleNewPatient, startNewPatient } from "./new-patient";
@@ -44,6 +45,9 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
   if (state?.flow === "menu" && state.step === "awaiting_choice") {
     const choice = matchOption(message.buttonPayload ?? message.body, MENU);
     if (!choice) {
+      // A voice note or a long text while the menu is open: what it's for, not "No entendí".
+      const routed = await frontDoor(ctx);
+      if (routed) return routed;
       const greeting = GREETINGS.has(normalizeText(message.body));
       const intro = greeting ? `Hola, ${firstName}. ¿Qué quieres hacer?` : "No entendí. ¿Qué quieres hacer?";
       await sendOptions(message.phone, intro, MENU);
@@ -91,6 +95,7 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
   if (state?.flow === "prep") return handlePrep(ctx);
   if (state?.flow === HANDOFF_FLOW) return handleHandoff(ctx);
   if (state?.flow === BAJA_FLOW) return handleBaja(ctx);
+  if (state?.flow === FRONT_DOOR_FLOW) return (await handleFrontDoor(ctx)) ?? handleTherapistMessage({ ...ctx, state: null });
   if (state?.flow === ASK_FLOW) {
     const pick = matchOption(message.buttonPayload ?? message.body, ASK_OPTIONS);
     if (pick?.id === "menu") return showMenu(ctx, `¿Qué quieres hacer, ${firstName}?`);
@@ -107,6 +112,9 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
     return { nextState: null };
   }
 
+  // A voice note or a long text with no flow open goes straight to the right flow (front-door.ts).
+  const routed = await frontDoor(ctx);
+  if (routed) return routed;
   return showMenu(ctx, `Hola, ${firstName}. ¿Qué quieres hacer?`);
 }
 

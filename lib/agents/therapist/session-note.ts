@@ -596,3 +596,45 @@ function ago(iso: string, now = new Date()): string {
   const min = Math.max(1, Math.round((now.getTime() - new Date(iso).getTime()) / 60000));
   return min < 60 ? `hace ${min} min` : `hace ${Math.round(min / 60)} h`;
 }
+
+// ---------------------------------------------------------------- voice front door (front-door.ts)
+
+/** Past this, the front door saves the note and asks for *Listo* instead of extracting now (60 s webhook). */
+const FRONT_DOOR_BUDGET_MS = 25_000;
+
+/**
+ * A note sent with no flow open, for a patient the front door found: straight to the card.
+ * An open note of the same patient gets this one added; otherwise a new draft. `startedAt`: when
+ * the message started being handled, so a slow transcription leaves room for the extraction.
+ */
+export async function startSessionNoteWith(
+  ctx: TherapistContext,
+  patient: PatientRef,
+  note: TranscriptEntry,
+  startedAt: number,
+): Promise<AgentResult> {
+  const phone = ctx.message.phone;
+  const open = await latestDraft(ctx.therapist.id);
+  const openLoaded = open ? await loadDraft(open.sessionId) : null;
+  const sessionId =
+    openLoaded && openLoaded.patient.id === patient.id ? openLoaded.session.id : await createDraft(ctx.therapist.id, patient.id);
+  const count = await appendTranscript(sessionId, note);
+  if (Date.now() - startedAt > FRONT_DOOR_BUDGET_MS) {
+    await sendAck(phone, patient.full_name, count, note.audio_url ? note.text : undefined);
+    return state("recording", { sessionId });
+  }
+  const loaded = await loadDraft(sessionId);
+  if (!loaded) return lost(phone);
+  return processNotes(phone, loaded);
+}
+
+/** The front door's note names several patients: ask which, keeping the note. */
+export async function askWhichForNote(phone: string, candidates: PatientRef[], note: TranscriptEntry): Promise<AgentResult> {
+  await askWhich(phone, candidates, true);
+  return state("disambiguate", { candidates, pending: [note] });
+}
+
+/** The front door's note names nobody we know: the usual picker, keeping the note. */
+export async function pickerForNote(phone: string, therapist: Therapist, note: TranscriptEntry): Promise<AgentResult> {
+  return showPicker(phone, therapist, [note]);
+}

@@ -106,7 +106,7 @@ export async function handlePrep(ctx: TherapistContext): Promise<AgentResult> {
 }
 
 /** Build and send the brief, then the next step. The AI part is optional: on failure the facts still go. */
-async function sendPrep(phone: string, patientId: string): Promise<AgentResult> {
+export async function sendPrep(phone: string, patientId: string): Promise<AgentResult> {
   const patient = await getPatient(patientId);
   if (!patient) {
     await sendText(phone, "No encontré a ese paciente. Escribe *menu* para empezar de nuevo.");
