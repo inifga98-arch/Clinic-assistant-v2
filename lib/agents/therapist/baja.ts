@@ -108,7 +108,7 @@ async function handlePick(ctx: TherapistContext, step: Step, candidates: Patient
   };
   // While asking "which one?", look among those first; another name searches the whole clinic.
   let hits = step === "disambiguate" ? search(candidates) : [];
-  if (!hits.length) hits = search(await clinicPatients(therapist.clinic_id));
+  if (!hits.length) hits = search(await clinicPatients(therapist.clinic_id, therapist.id));
   if (hits.length === 1) return startBajaFor(ctx, hits[0].id);
   if (!hits.length) {
     await sendText(phone, `No encontré a «${query.slice(0, 60)}» entre los pacientes activos. Escribe el nombre completo.`);

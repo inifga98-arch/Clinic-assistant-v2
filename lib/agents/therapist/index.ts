@@ -8,6 +8,7 @@ import { wantsBaja } from "./baja-format";
 import { FRONT_DOOR_FLOW, frontDoor, handleFrontDoor } from "./front-door";
 import { HANDOFF_FLOW, handleHandoff, startHandoff } from "./handoff";
 import { handleInitialEval, startInitialEval } from "./initial-eval";
+import { welcomeIfFirstContact } from "./onboarding";
 import { handleNewPatient, startNewPatient } from "./new-patient";
 import { NEXT_FLOW } from "./next-step";
 import { DONE_TEXT, NEXT_OPTIONS, type NextStepKind } from "./next-step-format";
@@ -41,6 +42,8 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
   const { therapist, message, state } = ctx;
 
   const firstName = therapist.full_name.split(" ")[0];
+  // The very first message a therapist sends: a short tour first (onboarding.ts).
+  const welcomed = !state && (await welcomeIfFirstContact(ctx));
 
   if (state?.flow === "menu" && state.step === "awaiting_choice") {
     const choice = matchOption(message.buttonPayload ?? message.body, MENU);
@@ -115,7 +118,7 @@ export async function handleTherapistMessage(ctx: TherapistContext): Promise<Age
   // A voice note or a long text with no flow open goes straight to the right flow (front-door.ts).
   const routed = await frontDoor(ctx);
   if (routed) return routed;
-  return showMenu(ctx, `Hola, ${firstName}. ¿Qué quieres hacer?`);
+  return showMenu(ctx, welcomed ? "¿Qué quieres hacer primero?" : `Hola, ${firstName}. ¿Qué quieres hacer?`);
 }
 
 async function showMenu(ctx: TherapistContext, intro: string): Promise<AgentResult> {

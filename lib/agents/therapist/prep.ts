@@ -91,7 +91,7 @@ export async function handlePrep(ctx: TherapistContext): Promise<AgentResult> {
   };
   // While asking "which one?", look among those first; another name searches the whole clinic.
   let hits = current.step === "disambiguate" ? search(candidates) : [];
-  if (!hits.length) hits = search(await clinicPatients(therapist.clinic_id));
+  if (!hits.length) hits = search(await clinicPatients(therapist.clinic_id, therapist.id));
   if (hits.length === 1) return sendPrep(phone, hits[0].id);
   if (!hits.length) {
     await sendText(phone, `No encontré a «${query.slice(0, 60)}». Escribe el nombre completo.`);
