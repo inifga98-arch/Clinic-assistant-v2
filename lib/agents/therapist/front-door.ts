@@ -57,7 +57,7 @@ export async function frontDoor(ctx: TherapistContext): Promise<AgentResult | nu
     if (!text) return null;
   }
 
-  const pool = await clinicPatients(therapist.clinic_id);
+  const pool = await clinicPatients(therapist.clinic_id, therapist.id);
   let found: FrontDoor;
   try {
     found = await classifyMessage(text);
@@ -115,7 +115,7 @@ export async function handleFrontDoor(ctx: TherapistContext): Promise<AgentResul
   let patient = pick ? c.candidates.find((p) => p.id === pick.id) ?? null : null;
   if (!patient && looksLikeName(ctx.message.body)) {
     const local = matchPatients(ctx.message.body, c.candidates);
-    const hits = local.length ? local : matchPatients(ctx.message.body, await clinicPatients(ctx.therapist.clinic_id));
+    const hits = local.length ? local : matchPatients(ctx.message.body, await clinicPatients(ctx.therapist.clinic_id, ctx.therapist.id));
     if (hits.length === 1) patient = hits[0];
   }
   if (!patient) return null; // anything else: as if no flow were open

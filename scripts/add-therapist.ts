@@ -3,10 +3,11 @@
 //   npm run add-therapist -- --name "Ana Torres Ruiz" --phone "55 1234 5678" [--cedula 1234567] [--email ana@clinica.mx]
 //   npm run add-therapist -- ... --clinic-id <uuid>      another clinic (default: Terapeuta Simulador's)
 //   npm run add-therapist -- ... --no-demo               without the practice patient
+//   npm run add-therapist -- --demo-only --phone "55 …"  only a (new) practice patient for a registered therapist
 //
 // Refuses a number that already belongs to a therapist or a patient (the router tells who is
-// writing by phone) and an email already in use. Creates the practice patient "Paciente Demo
-// <nombre>" and prints what to send the therapist. Writes real data: check the details first.
+// writing by phone) and an email already in use. Creates the practice patient "Demo Práctica
+// <iniciales>" and prints what to send the therapist. Writes real data: check the details first.
 
 import { createDemoPatient } from "@/lib/agents/therapist/demo-patient";
 import { demoName, validateTherapist } from "@/lib/agents/therapist/onboarding-format";
@@ -17,6 +18,7 @@ const args = process.argv.slice(2);
 const arg = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 
 async function main() {
+  if (args.includes("--demo-only")) return demoOnly();
   const name = arg("--name")?.trim() ?? "";
   const input = validateTherapist({ name, phone: arg("--phone") ?? "", email: arg("--email") });
   if (!input.ok) throw new Error(`Revisa los datos: ${input.error}`);
@@ -39,7 +41,8 @@ async function main() {
   if (t.data.length) throw new Error(`ese número ya es del terapeuta ${t.data[0].full_name}`);
   if (p.data.length) throw new Error(`ese número ya es del paciente ${p.data[0].full_name}; un número es una sola persona`);
   if (input.email) {
-    const { data: e, error: eErr } = await db().from("therapists").select("full_name, email").ilike("email", input.email);
+    // ilike for case, with its wildcards escaped ("ana_t@…" must not match "anaxt@…").
+    const { data: e, error: eErr } = await db().from("therapists").select("full_name, email").ilike("email", input.email.replace(/[\\%_]/g, (c) => `\\${c}`));
     if (eErr) throw new Error(eErr.message);
     if (e.length) throw new Error(`ese correo ya es de ${e[0].full_name}`);
   }
@@ -62,6 +65,15 @@ async function main() {
   console.log(`  1. Guarda en tus contactos el número de Bitácora: ${number}`);
   console.log(`  2. Mientras estemos en pruebas, mándale primero el mensaje: join east-people`);
   console.log(`  3. Luego escríbele «hola».`);
+}
+
+/** A practice patient for a therapist already registered (or after a failed one was discharged). */
+async function demoOnly() {
+  const raw = arg("--phone") ?? "";
+  const { data: t, error } = await db().from("therapists").select("id, clinic_id, full_name").in("phone", phoneVariants(raw)).eq("active", true).maybeSingle();
+  if (error || !t) throw new Error(`no active therapist with phone ${raw}`);
+  await createDemoPatient(t as { id: string; clinic_id: string; full_name: string });
+  console.log(`🧪 Paciente de práctica de ${t.full_name}: ${demoName(t.full_name as string)}.`);
 }
 
 main().catch((err) => {

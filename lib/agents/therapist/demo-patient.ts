@@ -1,7 +1,7 @@
 import "server-only";
 import { clinicToday } from "@/lib/agents/patient/time";
 import { db } from "@/lib/db/server";
-import { demoName } from "./onboarding-format";
+import { DEMO_REASON, demoName } from "./onboarding-format";
 
 // A practice patient for a new therapist (onboarding piece 3). Synthetic and phone-less, so
 // nothing is ever sent to it: a confirmed evaluation 6 days ago, a confirmed note with a home
@@ -28,7 +28,7 @@ export async function createDemoPatient(therapist: { id: string; clinic_id: stri
       phone: null,
       dob: "1990-06-15",
       diagnosis: "Síndrome patelofemoral derecho",
-      intake_reason: "Paciente de práctica",
+      intake_reason: DEMO_REASON,
       referring_doctor: "Dr. Ejemplo (Ortopedia)",
       assigned_therapist_id: therapist.id,
       status: "active",
@@ -38,6 +38,24 @@ export async function createDemoPatient(therapist: { id: string; clinic_id: stri
     .select("id")
     .single();
   if (error || !patient) throw new Error(`demo patient: ${error?.message}`);
+  try {
+    await fillDemo(patient.id as string, therapist, evalAt, noteAt);
+  } catch (err) {
+    // Confirmed rows can't be deleted: a half-made practice patient is discharged, so it leaves
+    // every picker, and the script can be run again with --demo-only.
+    await db().rpc("discharge_patient", { p_patient: patient.id, p_reason: "Error al crear la práctica" });
+    throw err;
+  }
+  return patient.id as string;
+}
+
+async function fillDemo(
+  patientId: string,
+  therapist: { id: string; clinic_id: string; full_name: string },
+  evalAt: Date,
+  noteAt: Date,
+): Promise<void> {
+  const patient = { id: patientId };
 
   const { error: eErr } = await db().from("initial_evaluations").insert({
     patient_id: patient.id,
@@ -126,5 +144,4 @@ export async function createDemoPatient(therapist: { id: string; clinic_id: stri
     { patient_id: patient.id, activity: "correr", duration_min: 10, pain_nprs: 8, pain_location: "rodilla", onset_min: null, red_flag: true, comment: "La rodilla se inflamó y no puede apoyar.", logged_at: at(1, 2).toISOString() },
   ]);
   if (aErr) throw new Error(`demo activities: ${aErr.message}`);
-  return patient.id as string;
 }

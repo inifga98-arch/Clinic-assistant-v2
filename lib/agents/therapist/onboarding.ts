@@ -3,29 +3,33 @@ import type { TherapistContext } from "@/lib/agents/types";
 import { db } from "@/lib/db/server";
 import { sendText } from "@/lib/whatsapp/send";
 import { phoneVariants } from "@/lib/whatsapp/phone";
-import { demoName, welcomeText } from "./onboarding-format";
+import { DEMO_REASON, welcomeText } from "./onboarding-format";
 
-// The first message a therapist ever sends gets a short tour (onboarding piece 2), then their
-// message is handled as usual. "First" = the only inbound message stored for their number (the
-// router stores it before routing), so nothing extra is saved. Never blocks the message.
+// The first message a therapist sends after being registered gets a short tour (onboarding piece
+// 2), then their message is handled as usual. "First" = the earliest inbound message stored for
+// their number since the therapist row was created: messages from before registration don't count,
+// and of a quick burst only the earliest gets it. Nothing extra is saved. Never blocks the message.
 
 /** True when the tour was sent (the menu then skips its own greeting). */
 export async function welcomeIfFirstContact(ctx: TherapistContext): Promise<boolean> {
   const { therapist, message } = ctx;
   try {
-    const { count, error } = await db()
+    const { data: first, error } = await db()
       .from("messages")
-      .select("id", { count: "exact", head: true })
+      .select("twilio_sid")
       .in("phone", phoneVariants(message.phone))
-      .eq("direction", "in");
-    if (error || count !== 1) return false;
+      .eq("direction", "in")
+      .gte("created_at", therapist.created_at)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (error || first?.[0]?.twilio_sid !== message.sid) return false;
     const [{ data: clinic }, { data: demo }] = await Promise.all([
       db().from("clinics").select("name").eq("id", therapist.clinic_id).maybeSingle(),
       db()
         .from("patients")
         .select("full_name")
         .eq("assigned_therapist_id", therapist.id)
-        .eq("full_name", demoName(therapist.full_name))
+        .eq("intake_reason", DEMO_REASON)
         .eq("status", "active")
         .limit(1),
     ]);

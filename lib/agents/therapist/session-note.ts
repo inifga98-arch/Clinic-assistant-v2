@@ -189,7 +189,7 @@ async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<
 
   if (!hasAudio && looksLikeName(message.body)) {
     const query = message.body.trim();
-    const hits = matchPatients(query, await clinicPatients(therapist.clinic_id));
+    const hits = matchPatients(query, await clinicPatients(therapist.clinic_id, therapist.id));
     if (hits.length === 1) return beginDraft(phone, therapist, hits[0], c.pending, c.fast);
     if (hits.length === 0) {
       await sendText(phone, `No encontré a «${query}». Escribe el nombre completo.`);
@@ -210,7 +210,7 @@ async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<
     return state("pick_patient", c);
   }
   const pending = [...(c.pending ?? []), note];
-  const named = namesInText(note.text, await clinicPatients(therapist.clinic_id));
+  const named = namesInText(note.text, await clinicPatients(therapist.clinic_id, therapist.id));
   if (named.length === 1) {
     await sendOptions(phone, `¿La nota es de *${named[0].full_name}*?`, YES_NO);
     return state("confirm_patient", { candidates: named, pending, fast: c.fast });

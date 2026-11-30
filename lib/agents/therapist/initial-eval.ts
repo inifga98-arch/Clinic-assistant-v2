@@ -134,7 +134,7 @@ export async function handleInitialEval(ctx: TherapistContext): Promise<AgentRes
       await sendText(phone, "Elige un número de la lista o escribe el nombre del paciente.");
       return state(step, c);
     }
-    const pool = step === "disambiguate" ? candidates : await clinicPatients(therapist.clinic_id);
+    const pool = step === "disambiguate" ? candidates : await clinicPatients(therapist.clinic_id, therapist.id);
     const hits = matchPatients(message.body, pool);
     if (hits.length === 1) return chosen(phone, therapist, hits[0]);
     if (!hits.length) {

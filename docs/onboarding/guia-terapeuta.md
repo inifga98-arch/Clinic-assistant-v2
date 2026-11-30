@@ -13,16 +13,17 @@ tus pacientes entre citas.
 
 ## 2. Practica primero con tu paciente de práctica
 
-Tienes un paciente ficticio, **Paciente Demo + tu nombre**, con una nota de hace unos días,
+Tienes un paciente ficticio, **Demo Práctica + tus iniciales** (p. ej. *Demo Práctica ATR*), con una nota de hace unos días,
 ejercicios en casa, un registro de actividad y una alerta. Nada de lo que hagas con él le llega
 a nadie. Prueba esto, en este orden:
 
-1. 🎙️ Una nota de voz: «Prepárame la sesión de Paciente Demo …». Te manda el resumen.
-2. 🎙️ «¿Cómo le ha ido con la sentadilla?». Te responde con lo que dice el expediente.
+1. 🎙️ Una nota de voz: «Prepárame la sesión de Demo Práctica …». Te manda el resumen.
+2. 🎙️ Justo después: «¿Cómo le ha ido con la sentadilla?». Te responde con lo que dice el
+   expediente. (Más tarde, di también el nombre: «¿Cómo le ha ido a Demo Práctica … con…?».)
 3. 🎙️ Una nota de sesión, como se la contarías a un colega: qué refiere y su dolor (0 a 10), qué
    mediste y qué le hiciste, cómo va y el plan (visitas por semana y ejercicios para casa).
    Te muestra la nota: revísala y responde **1** para confirmar.
-4. Cuando termines: «Dale de baja a Paciente Demo …».
+4. Cuando termines: «Dale de baja a Demo Práctica …».
 
 ## 3. Cómo usarlo en el día a día
 
@@ -39,9 +40,16 @@ a nadie. Prueba esto, en este orden:
 
 - Al registrar a un paciente (*Nuevo paciente*: nombre y WhatsApp), Bitácora le manda una
   bienvenida para que acepte el aviso de privacidad. Hasta que acepte, no le escribe nada más.
-- Después recibe recordatorios de sus ejercicios a la hora que elija, y puede contar cómo le fue
-  o avisar si algo le duele. Si reporta una señal de alarma, te llega una ⚠️ alerta.
+- Después puede contar cómo le fue con sus ejercicios o avisar si algo le duele. Si reporta una
+  señal de alarma, te llega una ⚠️ alerta.
 - Usa solo pacientes reales que hayan aceptado participar en la prueba.
+
+**Mientras estemos en pruebas** (aún sin el número oficial de la clínica):
+- Tu paciente también tiene que mandar `join east-people` al número de Bitácora, y la bienvenida
+  solo le llega si le escribió a Bitácora en las últimas 24 horas. Lo más fácil: pídele que mande ese mensaje
+  ahí mismo en la consulta, y regístralo justo después.
+- Los recordatorios diarios de ejercicios todavía no se envían solos.
+- Las ⚠️ alertas solo te llegan si le escribiste a Bitácora en las últimas 24 horas.
 
 ## 5. Dudas
 

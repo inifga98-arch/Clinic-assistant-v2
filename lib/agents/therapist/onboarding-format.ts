@@ -4,9 +4,21 @@
 
 import { parsePatientPhone } from "./intake-logic";
 
-/** "Paciente Demo Ana": the practice patient of therapist Ana Torres. */
+/** Marks a practice patient (patients.intake_reason). */
+export const DEMO_REASON = "Paciente de práctica";
+
+/**
+ * "Demo Práctica AT": the practice patient of therapist Ana Torres. No word a clinical note uses
+ * ("la paciente refiere…") and no real first name, so the name matching never lands on it by mistake.
+ */
 export function demoName(therapistName: string): string {
-  return `Paciente Demo ${therapistName.trim().split(/\s+/)[0]}`;
+  const initials = therapistName.trim().split(/\s+/).map((w) => w[0]?.toUpperCase() ?? "").join("");
+  return `Demo Práctica ${initials}`;
+}
+
+/** Another therapist's practice patient: kept out of everyone else's pickers and name matching. */
+export function hiddenFrom(p: { intake_reason?: string | null; assigned_therapist_id: string | null }, viewerId: string): boolean {
+  return p.intake_reason === DEMO_REASON && p.assigned_therapist_id !== viewerId;
 }
 
 /** The tour a therapist gets the first time they write. */
