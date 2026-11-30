@@ -32,7 +32,8 @@ function context(ctx: NoteContext): string {
 const model = () => optionalEnv("OPENAI_EXTRACT_MODEL", "gpt-4.1");
 
 /** All of the therapist's notes for one session, in order, into one SOAP note and plan. */
-export async function extractSoap(transcripts: string[], ctx: NoteContext): Promise<SoapExtraction> {
+/** `timeoutMs`: from the voice front door, what is left of the 60 s webhook (no SDK retry then). */
+export async function extractSoap(transcripts: string[], ctx: NoteContext, opts: { timeoutMs?: number } = {}): Promise<SoapExtraction> {
   const notes = transcripts.map((t, i) => `Nota ${i + 1}:\n${t}`).join("\n\n");
   const completion = await parseChecked({
     model: model(),
@@ -44,7 +45,7 @@ export async function extractSoap(transcripts: string[], ctx: NoteContext): Prom
       { role: "user", content: `${context(ctx)}\n\n${notes}` },
     ],
     response_format: zodResponseFormat(SoapExtraction, "soap_note"),
-  }, undefined, true); // saved into the record: retry garbled output
+  }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxRetries: 0 } : undefined, true); // saved into the record: retry garbled output
   const parsed = completion.choices[0]?.message.parsed;
   if (!parsed) throw new Error("soap: no parse");
   return parsed;

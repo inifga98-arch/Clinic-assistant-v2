@@ -100,7 +100,7 @@ async function handlePick(ctx: TherapistContext, step: Step, candidates: Patient
 }
 
 /** Send the three messages (best effort, in order), then the reassign question or the next step. */
-async function sendHandoff(ctx: TherapistContext, patientId: string): Promise<AgentResult> {
+export async function sendHandoff(ctx: TherapistContext, patientId: string): Promise<AgentResult> {
   const phone = ctx.message.phone;
   const patient = await getPatient(patientId);
   if (!patient) {

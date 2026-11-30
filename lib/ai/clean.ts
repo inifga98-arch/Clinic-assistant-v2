@@ -34,3 +34,25 @@ export function stripControlChars<T>(value: T): T {
   }
   return value;
 }
+
+/** Where the first control character is, for the logs: the field path and the character code (no text). */
+export function findControlChar(value: unknown, path = "$"): { path: string; code: number } | null {
+  if (typeof value === "string") {
+    const m = value.match(CONTROL);
+    return m ? { path, code: m[0].charCodeAt(0) } : null;
+  }
+  if (Array.isArray(value)) {
+    for (const [i, v] of value.entries()) {
+      const hit = findControlChar(v, `${path}[${i}]`);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      const hit = findControlChar(v, `${path}.${k}`);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
