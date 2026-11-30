@@ -48,6 +48,9 @@ export interface Patient {
   reminders_opt_in: boolean;
   /** Short reason the therapist gave at registration (Flow A); not a diagnosis. */
   intake_reason: string | null;
+  /** Migration 0006. The last "Dar de baja"; kept if the patient comes back. */
+  discharged_at: Timestamp | null;
+  discharge_reason: string | null;
   created_at: Timestamp;
 }
 
@@ -92,7 +95,7 @@ export interface Plan {
   session_id: Uuid | null;
   start_date: DateString;
   end_date: DateString | null;
-  status: "active" | "superseded";
+  status: "active" | "superseded" | "ended"; // "ended": closed by "Dar de baja" (migration 0006)
   created_at: Timestamp;
 }
 

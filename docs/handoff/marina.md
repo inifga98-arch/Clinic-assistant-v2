@@ -79,6 +79,15 @@ receiving therapist confirms. Show the assigned therapist from that column; it c
 day. For a handoff page, `loadHandoff` and `handoffMessages` in `lib/agents/therapist/handoff-store.ts`
 and `handoff-format.ts` already build the facts and sections the WhatsApp brief shows.
 
+## 6b. Discharged patients ("Dar de baja", migration 0006)
+
+A therapist can discharge a patient on WhatsApp. Then `patients.status = 'discharged'`,
+`discharged_at` and `discharge_reason` are set (the reason is "Cumplió objetivos", "Dejó de venir",
+"Referencia a otro especialista" or the therapist's own words), the active plan becomes
+`status = 'ended'` with an `end_date`, and scheduled reminders are cancelled. Show discharged
+patients apart (or filtered) in the patient list, with the date and reason in the header. If the
+patient comes back, Flow A sets `status` back to `active`; `discharged_at` keeps the last discharge.
+
 ## 7. Clinic onboarding (start here for the first screens)
 
 A new clinic can't start today: therapists are added by hand in SQL and patients one by one on

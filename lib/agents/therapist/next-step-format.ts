@@ -2,8 +2,9 @@
 // same patient, the main menu, and a way out. No runtime "@/" imports so the checks can test it.
 
 import type { Option } from "../../whatsapp/options";
+import { BAJA_OPTION } from "./baja-format";
 
-export type NextStepKind = "after_eval" | "after_note" | "after_later" | "after_prep" | "after_handoff";
+export type NextStepKind = "after_eval" | "after_note" | "after_later" | "after_prep" | "after_handoff" | "after_baja";
 
 const MENU: Option = { id: "menu", title: "Menú principal", icon: "🏠" };
 const DONE: Option = { id: "done", title: "Es todo", icon: "✅" };
@@ -11,13 +12,15 @@ const DONE: Option = { id: "done", title: "Es todo", icon: "✅" };
 export const NEXT_OPTIONS: Record<NextStepKind, Option[]> = {
   // An initial evaluation is usually the first visit: the session note comes next.
   after_eval: [{ id: "note_same", title: "Nota de esta sesión", icon: "📝" }, MENU, DONE],
-  after_note: [{ id: "note_other", title: "Nota de otro paciente", icon: "📝" }, MENU, DONE],
+  // The last session is the natural moment to discharge.
+  after_note: [{ id: "note_other", title: "Nota de otro paciente", icon: "📝" }, BAJA_OPTION, MENU, DONE],
   after_later: [{ id: "note_any", title: "Nota de sesión", icon: "📝" }, MENU, DONE],
   // After a session brief: dig into the record, or the session happens and then its note.
   after_prep: [
     { id: "ask", title: "Preguntar sobre su historial", icon: "💬" },
     { id: "note_same", title: "Nota de esta sesión", icon: "📝" },
     { id: "prep_other", title: "Preparar otra", icon: "📋" },
+    BAJA_OPTION,
     MENU,
     DONE,
   ],
@@ -26,9 +29,11 @@ export const NEXT_OPTIONS: Record<NextStepKind, Option[]> = {
     { id: "ask", title: "Preguntar sobre su historial", icon: "💬" },
     { id: "note_same", title: "Nota de esta sesión", icon: "📝" },
     { id: "handoff_other", title: "Otro traspaso", icon: "🔄" },
+    BAJA_OPTION,
     MENU,
     DONE,
   ],
+  after_baja: [{ id: "baja_other", title: "Dar de baja a otro", icon: "🏁" }, MENU, DONE],
 };
 
 export const DONE_TEXT = "Listo. Aquí estoy cuando me necesites.";

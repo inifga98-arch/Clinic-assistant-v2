@@ -79,7 +79,7 @@ const continueSentence = (t: string) => t.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c
  * The brief goes in one message with the question and 4 options (offerNextStep), and WhatsApp
  * takes 1,600 characters: every free-text part is clipped, and the whole brief is capped here.
  */
-export const PREP_MAX = 1400;
+export const PREP_MAX = 1380; // the brief goes with the next-step question and 6 options in one 1,600-character message
 const MAX_FLAGS = 2;
 
 function adherence(x: ExerciseSummary, days: number): { line: string; extra: string[] } {

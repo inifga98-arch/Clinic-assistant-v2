@@ -5,6 +5,8 @@ import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import { deleteTwilioMedia } from "@/lib/whatsapp/media";
 import { sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ASK_OPTIONS, ASK_PROMPT, askIntro, formatAnswer, groundedStatements, groundedSuggestion, isSmallTalk } from "./ask-format";
+import { startBajaFor } from "./baja";
+import { wantsBaja } from "./baja-format";
 import { getPatient } from "./patient-store";
 import { shortDate } from "./prep-format";
 import { buildRecord, recordText } from "./record-format";
@@ -64,6 +66,8 @@ export async function handleAsk(ctx: TherapistContext): Promise<AgentResult> {
     await sendOptions(phone, ASK_PROMPT, ASK_OPTIONS);
     return state(current);
   }
+  // "Dale de baja", typed or spoken: the discharge, not a question about the record.
+  if (wantsBaja(question)) return startBajaFor(ctx, current.patientId);
 
   const patient = await getPatient(current.patientId);
   if (!patient) return lost(phone);

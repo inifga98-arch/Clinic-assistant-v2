@@ -3,11 +3,13 @@
 
 import type { Option } from "../../whatsapp/options";
 import { normalize } from "../patient/signals";
+import { BAJA_OPTION } from "./baja-format";
 import { groundedLine, groundedOpinion } from "./prep-logic";
 import type { RecordEntry } from "./record-format";
 
 export const ASK_OPTIONS: Option[] = [
   { id: "note_same", title: "Nota de esta sesión", icon: "📝" },
+  BAJA_OPTION,
   { id: "menu", title: "Menú principal", icon: "🏠" },
 ];
 

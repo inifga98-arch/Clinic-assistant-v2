@@ -2,7 +2,7 @@
 import {
   activityLines, exerciseSummary, groundedLine, groundedSuggestions, numbersIn, prepWindow,
 } from "../lib/agents/therapist/prep-logic.ts";
-import { factList, formatPrepBrief, noteText, shortDate, type PrepData } from "../lib/agents/therapist/prep-format.ts";
+import { PREP_MAX, factList, formatPrepBrief, noteText, shortDate, type PrepData } from "../lib/agents/therapist/prep-format.ts";
 import { NEXT_OPTIONS, nextStepText } from "../lib/agents/therapist/next-step-format.ts";
 import { PrepBriefSchema } from "../lib/ai/prep-schema.ts";
 import { zodResponseFormat } from "openai/helpers/zod";
@@ -211,11 +211,18 @@ eq(prepFacts.includes("Plan de casa actual: Sentadilla en pared 3×10, diario; E
 eq(prepFacts.includes("Diagnóstico: Síndrome patelofemoral derecho"), true, "facts: diagnosis");
 
 // ---------------------------------------------------------------- next step and schema
-eq(NEXT_OPTIONS.after_prep.map((o) => `${o.icon} ${o.title}`), ["💬 Preguntar sobre su historial", "📝 Nota de esta sesión", "📋 Preparar otra", "🏠 Menú principal", "✅ Es todo"], "next step after prep");
+eq(NEXT_OPTIONS.after_prep.map((o) => `${o.icon} ${o.title}`), ["💬 Preguntar sobre su historial", "📝 Nota de esta sesión", "📋 Preparar otra", "🏁 Dar de baja", "🏠 Menú principal", "✅ Es todo"], "next step after prep");
 eq(nextStepText("after_prep", "brief", "Laura Méndez Ruiz"), "brief\n\n¿Algo más con *Laura Méndez Ruiz*?", "next step names the patient");
 let schemaOk = true;
 try { zodResponseFormat(PrepBriefSchema, "prep_brief"); } catch { schemaOk = false; }
 eq(schemaOk, true, "AI schema is valid for Structured Outputs");
+
+// A brief at its cap, a long name and the 6 next-step options still fit one WhatsApp message.
+{
+  const name = "María Fernanda de los Ángeles Gutiérrez Hernández";
+  const full = [nextStepText("after_prep", "x".repeat(PREP_MAX), name), "", ...NEXT_OPTIONS.after_prep.map((o, i) => `${i + 1}. ${o.icon} ${o.title}`)].join(String.fromCharCode(10));
+  eq(full.length <= 1600, true, `brief at its cap + options fits (${full.length})`);
+}
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);

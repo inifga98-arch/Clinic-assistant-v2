@@ -168,7 +168,7 @@ hasNot(reassignedText("Laura Méndez Ruiz", null, false), "avis", "reassigned: n
 eq(notifyText("Laura Méndez Ruiz", "Terapeuta Simulador 2"), "🔄 *Laura Méndez Ruiz* pasó a cargo de Terapeuta Simulador 2.", "notify text");
 
 // ---------------------------------------------------------------- next step
-eq(NEXT_OPTIONS.after_handoff.map((o) => o.id), ["ask", "note_same", "handoff_other", "menu", "done"], "next step: after_handoff options");
+eq(NEXT_OPTIONS.after_handoff.map((o) => o.id), ["ask", "note_same", "handoff_other", "baja", "menu", "done"], "next step: after_handoff options");
 eq(nextStepText("after_handoff", "Listo.", "Laura Méndez Ruiz"), "Listo.\n\n¿Algo más con *Laura Méndez Ruiz*?", "next step: names the patient");
 
 // ---------------------------------------------------------------- schema
