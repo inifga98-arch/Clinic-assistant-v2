@@ -84,6 +84,29 @@ export async function startEvaluationFor(phone: string, therapist: Therapist, pa
   return openDraft(phone, therapist, patient, `🩺 Valoración inicial de *${patient.full_name}*. ¿Cómo me la pasas?`);
 }
 
+/**
+ * The voice front door: the evaluation dictated with no flow open becomes note 1 of a voice
+ * evaluation; the therapist can add more or say *Listo*, as when dictating from the menu.
+ */
+export async function startEvaluationWith(
+  phone: string,
+  therapist: Therapist,
+  patient: { id: string; full_name: string },
+  note: { text: string; audio_url: string | null; received_at: string },
+): Promise<AgentResult> {
+  for (const old of await openEvalDrafts(therapist.id)) {
+    await Promise.all(pageInputs(old.draft).map((p) => deleteTwilioMedia(p.media_url)));
+    await deleteEvalDraft(old.id);
+  }
+  const evalId = await createEvalDraft(therapist.id, patient.id);
+  await setEvalSource(evalId, "voice");
+  await appendEvalInput(evalId, { kind: "note", ...note });
+  const parts = formatAck(patient.full_name, 1, note.audio_url ? note.text : undefined);
+  for (const part of parts.slice(0, -1)) await sendText(phone, part);
+  await sendOptions(phone, parts[parts.length - 1], note.audio_url ? VOICE_OPTIONS : RECORDING_OPTIONS);
+  return state("recording", { evalId });
+}
+
 /** Clean up the therapist's abandoned drafts (and their photos), then open a fresh one. */
 async function openDraft(phone: string, therapist: Therapist, patient: { id: string }, question: string): Promise<AgentResult> {
   for (const old of await openEvalDrafts(therapist.id)) {

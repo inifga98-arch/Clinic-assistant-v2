@@ -16,14 +16,27 @@ export function usesFrontDoor(m: { body: string; hasAudio: boolean; hasImage: bo
 }
 
 export type Route =
-  | "note" | "prep" | "question" | "handoff" | "baja" | "evaluation" | "new_patient" | "which" | "picker" | "ask_patient" | "menu";
+  | "note" | "start_note" | "prep" | "question" | "handoff" | "baja" | "evaluation" | "new_patient"
+  | "which" | "picker" | "ask_patient" | "unclear";
 
-/** Where the message goes, given what it's for and how many patients its name matched. */
-export function routeOf(intent: Intent, matches: number): Route {
-  if (intent === "unclear") return "menu";
+/**
+ * Where the message goes, given what it's for, how many patients its name matched and, for a
+ * session note, whether it carries clinical content ("quiero hacer una nota de Laura" doesn't).
+ */
+export function routeOf(intent: Intent, matches: number, hasContent = true): Route {
+  if (intent === "unclear") return "unclear";
   if (intent === "new_patient") return "new_patient";
   if (matches > 1) return "which";
   if (matches === 0) return intent === "session_note" ? "picker" : "ask_patient"; // keep the request, ask who
-  if (intent === "session_note") return "note";
+  if (intent === "session_note") return hasContent ? "note" : "start_note";
   return intent;
+}
+
+/**
+ * A front-door note joins an open note only if it's the same patient and still being dictated;
+ * a note already extracted (review, asking, editing) would be rebuilt and lose the therapist's
+ * corrections, so the new one starts its own draft.
+ */
+export function addsToOpenNote(open: { patientId: string; step: string } | null, patientId: string): boolean {
+  return !!open && open.patientId === patientId && open.step === "recording";
 }

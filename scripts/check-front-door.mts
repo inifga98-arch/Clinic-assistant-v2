@@ -1,7 +1,7 @@
 // Voice front door pure-logic checks (no network, no DB). Run: npm run check
 import { zodResponseFormat } from "openai/helpers/zod";
 import { FrontDoorSchema } from "../lib/ai/front-door-schema.ts";
-import { routeOf, usesFrontDoor } from "../lib/agents/therapist/front-door-logic.ts";
+import { addsToOpenNote, routeOf, usesFrontDoor } from "../lib/agents/therapist/front-door-logic.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -31,7 +31,15 @@ eq(routeOf("question", 0), "ask_patient", "a question without a patient: ask whi
 eq(routeOf("prep", 3), "which", "prep with several matches: ask which");
 eq(routeOf("new_patient", 0), "new_patient", "new patient needs no match");
 eq(routeOf("new_patient", 1), "new_patient", "new patient even if the name exists (Flow A handles it)");
-eq(routeOf("unclear", 1), "menu", "unclear: the menu");
+eq(routeOf("unclear", 1), "unclear", "unclear: ask, keeping the message");
+
+// ---------------------------------------------------------------- review fixes
+eq(routeOf("session_note", 1, false), "start_note", "'quiero hacer una nota de Laura': open the note, don't extract an empty one");
+eq(routeOf("session_note", 1, true), "note", "a dictated note: straight to the card");
+eq(addsToOpenNote({ patientId: "p1", step: "recording" }, "p1"), true, "an open note of the same patient still recording: add to it");
+eq(addsToOpenNote({ patientId: "p1", step: "review" }, "p1"), false, "an open note already reviewed: a new one (corrections stay)");
+eq(addsToOpenNote({ patientId: "p2", step: "recording" }, "p1"), false, "another patient's open note: a new one");
+eq(addsToOpenNote(null, "p1"), false, "no open note");
 
 eq(typeof zodResponseFormat(FrontDoorSchema, "front_door").json_schema.name, "string", "schema: structured outputs");
 

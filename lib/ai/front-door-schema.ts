@@ -9,5 +9,7 @@ export type Intent = (typeof INTENTS)[number];
 export const FrontDoorSchema = z.object({
   intent: z.enum(INTENTS),
   patient_name: z.string().nullable(),
+  /** For a session note: does it carry clinical content, or only asks to start one? */
+  has_clinical_content: z.boolean(),
 });
 export type FrontDoor = z.infer<typeof FrontDoorSchema>;

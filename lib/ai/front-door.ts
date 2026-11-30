@@ -15,7 +15,8 @@ const SYSTEM = `Eres el asistente de WhatsApp de un fisioterapeuta en México. T
 - handoff: va a recibir o atender a un paciente de otro terapeuta (traspaso).
 - baja: quiere dar de baja o dar de alta a un paciente (terminar su tratamiento).
 - unclear: un saludo, algo que no es de un paciente o no está claro.
-patient_name: el nombre del paciente tal como lo dijo (nombre y apellidos si los dijo), o null si no nombra a ninguno.`;
+patient_name: el nombre del paciente tal como lo dijo (nombre y apellidos si los dijo), o null si no nombra a ninguno.
+has_clinical_content: true si el mensaje trae contenido clínico (lo que refiere, lo medido, el tratamiento, el plan); false si solo pide empezar algo («quiero hacer una nota de Laura»).`;
 
 export async function classifyMessage(text: string): Promise<FrontDoor> {
   const completion = await parseChecked(

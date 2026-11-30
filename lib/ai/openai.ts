@@ -30,7 +30,7 @@ export async function parseChecked<P extends Parameters<OpenAI["chat"]["completi
   const started = Date.now();
   let completion = await openai().chat.completions.parse(params, options);
   for (let attempt = 0; retry && attempt < RETRIES && hasControlChars(completion.choices[0]?.message.parsed); attempt++) {
-    const left = RETRY_BUDGET_MS - (Date.now() - started);
+    const left = Math.min(RETRY_BUDGET_MS, options?.timeout ?? RETRY_BUDGET_MS) - (Date.now() - started);
     if (left < 5_000) break;
     console.warn("[ai] garbled output, asking again", findControlChar(completion.choices[0]?.message.parsed));
     completion = await openai().chat.completions.parse(params, { ...options, timeout: Math.min(20_000, left), maxRetries: 0 });

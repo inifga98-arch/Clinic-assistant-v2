@@ -19,6 +19,7 @@ import {
   activePlanLines, appendTranscript, confirmNote, createDraft, deleteDraft, draftStatus, latestDraft, loadDraft, setDraftFields,
   type LoadedDraft,
 } from "./note-store";
+import { addsToOpenNote } from "./front-door-logic";
 import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
 import { clinicPatients, recentPatients } from "./patient-picker";
@@ -128,7 +129,7 @@ export async function handleSessionNote(ctx: TherapistContext): Promise<AgentRes
         choice(YES_NO)?.id ??
         (isConfirmWord(message.body) || named ? "yes" : short && parseYesNo(message.body) === "no" ? "no" : null);
       if (yn === "yes" && patient) return beginDraft(phone, therapist, patient, c.pending, c.fast);
-      if (yn === "no") return showPicker(phone, therapist, c.pending);
+      if (yn === "no") return showPicker(phone, therapist, c.pending, c.fast);
       const kept = await keepIfNote(message);
       const intro = kept ? "Guardé esa nota también. " : "";
       await sendOptions(phone, `${intro}¿La nota es de *${patient?.full_name ?? "ese paciente"}*?`, YES_NO);
@@ -317,7 +318,8 @@ async function sendAck(phone: string, patientName: string, count: number, transc
   await sendOptions(phone, parts[parts.length - 1], transcript ? VOICE_OPTIONS : RECORDING_OPTIONS);
 }
 
-async function processNotes(phone: string, loaded: LoadedDraft): Promise<AgentResult> {
+/** `deadline` (ms epoch, voice front door): the extraction must finish before it, inside the 60 s webhook. */
+async function processNotes(phone: string, loaded: LoadedDraft, deadline?: number): Promise<AgentResult> {
   const sessionId = loaded.session.id;
   const fresh = (await loadDraft(sessionId)) ?? loaded; // notes may have landed since this message started
   if (fresh.draft.transcripts.length === 0) {
@@ -331,6 +333,7 @@ async function processNotes(phone: string, loaded: LoadedDraft): Promise<AgentRe
       await extractSoap(
         fresh.draft.transcripts.map((t) => t.text),
         await noteContext(fresh.patient),
+        deadline ? { timeoutMs: Math.max(5_000, deadline - Date.now()) } : {},
       ),
     );
   } catch (err) {
@@ -606,7 +609,9 @@ function ago(iso: string, now = new Date()): string {
 // ---------------------------------------------------------------- voice front door (front-door.ts)
 
 /** Past this, the front door saves the note and asks for *Listo* instead of extracting now (60 s webhook). */
-const FRONT_DOOR_BUDGET_MS = 25_000;
+const FRONT_DOOR_BUDGET_MS = 20_000;
+/** The front door's extraction must end by then (from when the message arrived). */
+const FRONT_DOOR_DEADLINE_MS = 48_000;
 
 /**
  * A note sent with no flow open, for a patient the front door found: straight to the card.
@@ -622,8 +627,12 @@ export async function startSessionNoteWith(
   const phone = ctx.message.phone;
   const open = await latestDraft(ctx.therapist.id);
   const openLoaded = open ? await loadDraft(open.sessionId) : null;
-  const sessionId =
-    openLoaded && openLoaded.patient.id === patient.id ? openLoaded.session.id : await createDraft(ctx.therapist.id, patient.id);
+  const adds = addsToOpenNote(openLoaded ? { patientId: openLoaded.patient.id, step: openLoaded.draft.step ?? "recording" } : null, patient.id);
+  const sessionId = adds && openLoaded ? openLoaded.session.id : await createDraft(ctx.therapist.id, patient.id);
+  if (open && !adds) {
+    // The other open note stays as it is; it's offered again once this one is done.
+    await sendText(phone, `Esta nota va aparte: tienes otra sin confirmar de *${open.patientName}* (${ago(open.createdAt)}).`);
+  }
   const count = await appendTranscript(sessionId, note);
   if (Date.now() - startedAt > FRONT_DOOR_BUDGET_MS) {
     await sendAck(phone, patient.full_name, count, note.audio_url ? note.text : undefined);
@@ -631,7 +640,8 @@ export async function startSessionNoteWith(
   }
   const loaded = await loadDraft(sessionId);
   if (!loaded) return lost(phone);
-  return processNotes(phone, loaded);
+  // The extraction ends ~12 s before the 60 s webhook does: room for the card and saving the state.
+  return processNotes(phone, loaded, startedAt + FRONT_DOOR_DEADLINE_MS);
 }
 
 /** The front door's note names several patients: ask which, keeping the note. */
