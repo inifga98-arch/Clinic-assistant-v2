@@ -3,7 +3,7 @@ import { clinicToday } from "@/lib/agents/patient/time";
 import { db } from "@/lib/db/server";
 import type { ActivityLog, Patient } from "@/lib/db/types";
 import { ageOn, type HandoffFacts } from "./handoff-format";
-import { describeActivity, oneLine } from "./prep-logic";
+import { alertComment, describeActivity } from "./prep-logic";
 import { shortDate } from "./prep-format";
 import { weeklyAdherence, type RecordData } from "./record-format";
 import { loadRecord } from "./record-store";
@@ -76,7 +76,7 @@ export async function loadHandoff(patient: Patient, now = new Date()): Promise<{
       activities: plain.slice(0, 3).map((a) => `${describeActivity(a)} (${shortDate(clinicDate(a.logged_at))})`),
       flags: flags.map((a) => ({
         date: clinicDate(a.logged_at),
-        text: a.comment?.trim() ? `${describeActivity(a)}: ${oneLine(a.comment)}` : describeActivity(a),
+        text: a.comment?.trim() ? `${describeActivity(a)}: ${alertComment(a.comment)}` : describeActivity(a),
       })),
     },
   };

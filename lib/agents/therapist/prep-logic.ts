@@ -91,6 +91,16 @@ export function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * What an alert line shows of the comment: the summary the patient side writes first, without
+ * the patient's own quote that follows ("summary\nPaciente: «…»"); the quote when it's all there is.
+ */
+export function alertComment(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const summary = lines.filter((l) => !/^Paciente:/i.test(l));
+  return oneLine((summary.length ? summary : lines).join(" "));
+}
+
 /** One compact line per activity log: "correr 25 min, dolor 5/10 frente de la rodilla desde el min 20". */
 export function describeActivity(a: ActivityLogLite): string {
   let s = a.activity.trim();
@@ -116,7 +126,7 @@ export function activityLines(logs: ActivityLogLite[], max = 3): { lines: string
     more: Math.max(0, plain.length - max),
     flags: newest
       .filter((a) => a.red_flag)
-      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${oneLine(a.comment)}` : describeActivity(a))),
+      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${alertComment(a.comment)}` : describeActivity(a))),
   };
 }
 

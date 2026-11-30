@@ -1,6 +1,6 @@
 // Flow E pure-logic checks (no network, no DB). Run: npm run check
 import {
-  activityLines, exerciseSummary, groundedLine, groundedSuggestions, numbersIn, prepWindow,
+  activityLines, alertComment, exerciseSummary, groundedLine, groundedSuggestions, numbersIn, prepWindow,
 } from "../lib/agents/therapist/prep-logic.ts";
 import { PREP_MAX, factList, formatPrepBrief, noteText, shortDate, type PrepData } from "../lib/agents/therapist/prep-format.ts";
 import { NEXT_OPTIONS, nextStepText } from "../lib/agents/therapist/next-step-format.ts";
@@ -229,6 +229,8 @@ eq(schemaOk, true, "AI schema is valid for Structured Outputs");
 const twoLine = activityLines([{ activity: "Caer de la bicicleta", duration_min: null, pain_nprs: null, pain_location: null, onset_min: null, red_flag: true,
   comment: "No puede levantar el brazo." + String.fromCharCode(10) + "Paciente: «me caí de la bici»", logged_at: "2026-11-29T20:00:00Z" }]);
 eq(twoLine.flags[0].includes(String.fromCharCode(10)), false, "alerts: a two-line comment becomes one line");
+eq(twoLine.flags[0], "Caer de la bicicleta: No puede levantar el brazo.", "alerts: the summary line, without the patient's quote");
+eq(alertComment("Paciente: «me caí»"), "Paciente: «me caí»", "alerts: a comment that is only the quote is kept");
 // A negation must be written in the facts ("no había pérdida de fuerza" when the note says 4/5).
 eq(groundedLine("No había pérdida de fuerza antes de la caída", "1. Supraespinoso 4/5."), null, "guard: invented negation dropped");
 eq(groundedLine("No hizo la sentadilla 2 veces", "1. No hizo la sentadilla 2 veces."), "No hizo la sentadilla 2 veces", "guard: a negation in the facts is kept");

@@ -12,7 +12,7 @@ import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
 import { clinicPatients, recentPatients } from "./patient-picker";
 import { getPatient } from "./patient-store";
-import { describeActivity, oneLine } from "./prep-logic";
+import { alertComment, describeActivity } from "./prep-logic";
 
 // "Dar de baja": discharge a patient. Owner: Person 1.
 // Design: docs/superpowers/specs/2026-11-29-baja-design.md. From the menu (pick the patient) or
@@ -205,7 +205,7 @@ async function showCard(ctx: TherapistContext, patient: Patient, reason: string,
     alert: flag
       ? {
           date: clinicToday(new Date(flag.logged_at)).date,
-          text: flag.comment?.trim() ? `${describeActivity(flag)}: ${oneLine(flag.comment)}` : describeActivity(flag),
+          text: flag.comment?.trim() ? `${describeActivity(flag)}: ${alertComment(flag.comment)}` : describeActivity(flag),
         }
       : null,
   });
