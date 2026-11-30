@@ -35,6 +35,7 @@ interface NoteContextState {
   sessionId?: string;
   candidates?: PatientRef[];
   pending?: TranscriptEntry[]; // notes sent before the patient was chosen, oldest first
+  fast?: boolean; // the note came through the voice front door: once the patient is chosen, straight to the card
   resumeId?: string;
   fixOf?: number; // the note number being corrected (step "fixing")
 }
@@ -111,7 +112,7 @@ export async function handleSessionNote(ctx: TherapistContext): Promise<AgentRes
       const picked = byNumber
         ? candidates.find((p) => p.id === byNumber.id)
         : oneOrNull(matchPatients(message.body, candidates));
-      if (picked) return beginDraft(phone, therapist, picked, c.pending);
+      if (picked) return beginDraft(phone, therapist, picked, c.pending, c.fast);
       const kept = await keepIfNote(message);
       await askWhich(phone, candidates, !!kept);
       return state(step, kept ? { ...c, pending: [...(c.pending ?? []), kept] } : c);
@@ -126,7 +127,7 @@ export async function handleSessionNote(ctx: TherapistContext): Promise<AgentRes
       const yn =
         choice(YES_NO)?.id ??
         (isConfirmWord(message.body) || named ? "yes" : short && parseYesNo(message.body) === "no" ? "no" : null);
-      if (yn === "yes" && patient) return beginDraft(phone, therapist, patient, c.pending);
+      if (yn === "yes" && patient) return beginDraft(phone, therapist, patient, c.pending, c.fast);
       if (yn === "no") return showPicker(phone, therapist, c.pending);
       const kept = await keepIfNote(message);
       const intro = kept ? "Guardé esa nota también. " : "";
@@ -155,7 +156,7 @@ export async function handleSessionNote(ctx: TherapistContext): Promise<AgentRes
 
 // ---------------------------------------------------------------- choosing the patient
 
-async function showPicker(phone: string, therapist: Therapist, pending?: TranscriptEntry[]): Promise<AgentResult> {
+async function showPicker(phone: string, therapist: Therapist, pending?: TranscriptEntry[], fast = false): Promise<AgentResult> {
   const patients = await recentPatients(therapist.id, MAX_SHOWN);
   const intro = pending?.length ? "Guardé tu nota. ¿De qué paciente es?" : "¿De qué paciente es la nota?";
   if (patients.length === 0) {
@@ -167,7 +168,7 @@ async function showPicker(phone: string, therapist: Therapist, pending?: Transcr
       patients.map((p) => ({ id: p.id, title: patientLabel(p, patients) })),
     );
   }
-  return state("pick_patient", { candidates: patients, pending });
+  return state("pick_patient", { candidates: patients, pending, fast });
 }
 
 async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<AgentResult> {
@@ -182,13 +183,13 @@ async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<
   );
   if (byNumber && !hasAudio) {
     const picked = candidates.find((p) => p.id === byNumber.id)!;
-    return beginDraft(phone, therapist, picked, c.pending);
+    return beginDraft(phone, therapist, picked, c.pending, c.fast);
   }
 
   if (!hasAudio && looksLikeName(message.body)) {
     const query = message.body.trim();
     const hits = matchPatients(query, await clinicPatients(therapist.clinic_id));
-    if (hits.length === 1) return beginDraft(phone, therapist, hits[0], c.pending);
+    if (hits.length === 1) return beginDraft(phone, therapist, hits[0], c.pending, c.fast);
     if (hits.length === 0) {
       await sendText(phone, `No encontré a «${query}». Escribe el nombre completo.`);
       return state("pick_patient", c);
@@ -198,7 +199,7 @@ async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<
       return state("pick_patient", c);
     }
     await askWhich(phone, hits);
-    return state("disambiguate", { candidates: hits, pending: c.pending });
+    return state("disambiguate", { candidates: hits, pending: c.pending, fast: c.fast });
   }
 
   // A note sent straight away: keep it, and look for the patient's name in it.
@@ -211,9 +212,9 @@ async function pickPatient(ctx: TherapistContext, c: NoteContextState): Promise<
   const named = namesInText(note.text, await clinicPatients(therapist.clinic_id));
   if (named.length === 1) {
     await sendOptions(phone, `¿La nota es de *${named[0].full_name}*?`, YES_NO);
-    return state("confirm_patient", { candidates: named, pending });
+    return state("confirm_patient", { candidates: named, pending, fast: c.fast });
   }
-  return showPicker(phone, therapist, pending);
+  return showPicker(phone, therapist, pending, c.fast);
 }
 
 async function askWhich(phone: string, candidates: PatientRef[], keptNote = false) {
@@ -233,11 +234,16 @@ async function beginDraft(
   therapist: Therapist,
   patient: PatientRef,
   pending: TranscriptEntry[] = [],
+  fast = false,
 ): Promise<AgentResult> {
   const sessionId = await createDraft(therapist.id, patient.id);
   if (pending.length) {
     let count = 0;
     for (const note of pending) count = await appendTranscript(sessionId, note);
+    if (fast) {
+      const loaded = await loadDraft(sessionId);
+      if (loaded) return processNotes(phone, loaded);
+    }
     // One voice note: show what was understood. Several: a plain ack (the review shows them all).
     const only = pending.length === 1 ? pending[0] : null;
     await sendAck(phone, patient.full_name, count, only?.audio_url ? only.text : undefined);
@@ -630,11 +636,11 @@ export async function startSessionNoteWith(
 
 /** The front door's note names several patients: ask which, keeping the note. */
 export async function askWhichForNote(phone: string, candidates: PatientRef[], note: TranscriptEntry): Promise<AgentResult> {
-  await askWhich(phone, candidates, true);
-  return state("disambiguate", { candidates, pending: [note] });
+  await sendOptions(phone, "Guardé tu nota. ¿De cuál de ellos es?", candidates.map((p) => ({ id: p.id, title: patientLabel(p, candidates) })));
+  return state("disambiguate", { candidates, pending: [note], fast: true });
 }
 
 /** The front door's note names nobody we know: the usual picker, keeping the note. */
 export async function pickerForNote(phone: string, therapist: Therapist, note: TranscriptEntry): Promise<AgentResult> {
-  return showPicker(phone, therapist, [note]);
+  return showPicker(phone, therapist, [note], true);
 }

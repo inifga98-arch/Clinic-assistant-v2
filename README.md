@@ -35,7 +35,8 @@ clinical record it can search, hand over and print.
   voice), Flow B (session note + home plan), Flow E (session prep brief) and Flow F (patient
   handoff: onboarding brief and optional reassignment) are built; after E and F the therapist can
   ask questions about the patient's record, and "Dar de baja" discharges a patient (plan and
-  reminders stop).
+  reminders stop). A voice note or long text sent with no flow open goes straight to the right
+  flow and patient (a session note becomes one card to confirm).
 - Patient agent: consent, check-ins, activity logs, red flags and opt-out are built; templates,
   the reminder schedule and patient self-completion of details are next
   ([docs/handoff/cherub.md](docs/handoff/cherub.md)).

@@ -15,14 +15,15 @@ export function usesFrontDoor(m: { body: string; hasAudio: boolean; hasImage: bo
   return text.split(/\s+/).length >= MIN_WORDS;
 }
 
-export type Route = "note" | "prep" | "question" | "handoff" | "baja" | "evaluation" | "new_patient" | "which" | "picker" | "menu";
+export type Route =
+  | "note" | "prep" | "question" | "handoff" | "baja" | "evaluation" | "new_patient" | "which" | "picker" | "ask_patient" | "menu";
 
 /** Where the message goes, given what it's for and how many patients its name matched. */
 export function routeOf(intent: Intent, matches: number): Route {
   if (intent === "unclear") return "menu";
   if (intent === "new_patient") return "new_patient";
   if (matches > 1) return "which";
-  if (matches === 0) return intent === "session_note" ? "picker" : "menu";
+  if (matches === 0) return intent === "session_note" ? "picker" : "ask_patient"; // keep the request, ask who
   if (intent === "session_note") return "note";
   return intent;
 }

@@ -11,8 +11,8 @@ import { sendHandoff } from "./handoff";
 import { startEvaluationFor } from "./initial-eval";
 import { handleNewPatient } from "./new-patient";
 import type { TranscriptEntry } from "./note-draft";
-import { matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
-import { clinicPatients } from "./patient-picker";
+import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
+import { clinicPatients, recentPatients } from "./patient-picker";
 import { sendPrep } from "./prep";
 import { askWhichForNote, pickerForNote, startSessionNoteWith } from "./session-note";
 
@@ -23,6 +23,7 @@ import { askWhichForNote, pickerForNote, startSessionNoteWith } from "./session-
 // keeps its own confirmation. Returns null when the menu should be shown instead.
 
 export const FRONT_DOOR_FLOW = "front_door";
+const MAX_SHOWN = 8;
 
 interface WhichState {
   intent: Intent;
@@ -73,9 +74,13 @@ export async function frontDoor(ctx: TherapistContext, startedAt = Date.now()): 
     if (route === "which") return askWhichForNote(message.phone, hits, note);
     return startSessionNoteWith(ctx, hits[0], note, startedAt);
   }
-  if (route === "which") {
-    await sendOptions(message.phone, "¿Cuál de ellos?", hits.map((p) => ({ id: p.id, title: patientLabel(p, hits) })));
-    const which: WhichState = { intent: found.intent, text, candidates: hits };
+  if (route === "which" || route === "ask_patient") {
+    // No patient named: their recent patients, or a name typed or spoken.
+    const candidates = route === "which" ? hits : await recentPatients(therapist.id, MAX_SHOWN);
+    const intro = route === "which" ? "¿Cuál de ellos?" : "¿Sobre qué paciente? Elige un número o escribe el nombre.";
+    if (candidates.length) await sendOptions(message.phone, intro, candidates.map((p) => ({ id: p.id, title: patientLabel(p, candidates) })));
+    else await sendText(message.phone, "¿Sobre qué paciente? Escribe su nombre.");
+    const which: WhichState = { intent: found.intent, text, candidates };
     return { nextState: { flow: FRONT_DOOR_FLOW, step: "which", context: which as unknown as Record<string, unknown> } };
   }
   return go(ctx, found.intent, hits[0], text);
@@ -85,7 +90,12 @@ export async function frontDoor(ctx: TherapistContext, startedAt = Date.now()): 
 export async function handleFrontDoor(ctx: TherapistContext): Promise<AgentResult | null> {
   const c = (ctx.state as ConversationState).context as unknown as WhichState;
   const pick = matchOption(ctx.message.buttonPayload ?? ctx.message.body, c.candidates.map((p) => ({ id: p.id, title: patientLabel(p, c.candidates) })));
-  const patient = pick ? c.candidates.find((p) => p.id === pick.id) : (matchPatients(ctx.message.body, c.candidates)[0] ?? null);
+  let patient = pick ? c.candidates.find((p) => p.id === pick.id) ?? null : null;
+  if (!patient && looksLikeName(ctx.message.body)) {
+    const local = matchPatients(ctx.message.body, c.candidates);
+    const hits = local.length ? local : matchPatients(ctx.message.body, await clinicPatients(ctx.therapist.clinic_id));
+    if (hits.length === 1) patient = hits[0];
+  }
   if (!patient) return null; // anything else: as if no flow were open
   return go(ctx, c.intent, patient, c.text);
 }
