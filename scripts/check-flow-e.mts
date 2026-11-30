@@ -236,6 +236,13 @@ eq(groundedLine("No había pérdida de fuerza antes de la caída", "1. Supraespi
 eq(groundedLine("No hizo la sentadilla 2 veces", "1. No hizo la sentadilla 2 veces."), "No hizo la sentadilla 2 veces", "guard: a negation in the facts is kept");
 eq(groundedLine("Sin dolor al correr", "1. Correr 20 min, sin dolor."), "Sin dolor al correr", "guard: 'sin' in the facts is kept");
 
+// ---------------------------------------------------------------- review fixes (negations)
+eq(groundedLine("Sin embargo, el dolor bajó a 3/10", "1. Dolor 3/10."), "Sin embargo, el dolor bajó a 3/10", "guard: 'sin embargo' is a connector, not a negation");
+eq(groundedLine("No obstante, mejoró la flexión", "1. Mejoró la flexión."), "No obstante, mejoró la flexión", "guard: 'no obstante' is a connector");
+eq(groundedLine("No había pérdida de fuerza", "1. Supraespinoso 4/5. No había dolor nocturno."), null, "guard: 'no había' needs the word after it too");
+eq(groundedLine("No había dolor nocturno", "1. Supraespinoso 4/5. No había dolor nocturno."), "No había dolor nocturno", "guard: a negation written in the facts is kept");
+eq(groundedSuggestions([{ focus: "No aumentar carga hasta revisar la alerta", facts: [1] }], 1, "1. Alerta: caída de la bicicleta."), ["No aumentar carga hasta revisar la alerta"], "suggestions: opinions may say 'no' (no negation check)");
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

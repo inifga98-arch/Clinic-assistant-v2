@@ -1,7 +1,7 @@
 import "server-only";
 import OpenAI from "openai";
 import { requireEnv } from "@/lib/env";
-import { hasControlChars, stripControlChars } from "./clean";
+import { finishParsed, hasControlChars } from "./clean";
 
 let client: OpenAI | null = null;
 
@@ -12,8 +12,10 @@ export function openai(): OpenAI {
 
 /**
  * `chat.completions.parse` that never hands back garbled text (control characters where accents
- * should be, seen in the pilot rehearsal). `retry`: ask once more (extractions, which are saved
- * into the record); without it, or if the retry is garbled too, the characters are stripped.
+ * should be, seen in the pilot rehearsal). `retry` (extractions, which are saved into a locked
+ * record): ask once more, with a short timeout to stay inside the 60 s webhook, and fail if it is
+ * still garbled (the flow keeps its state, so the therapist sends it again). Without it (text only
+ * shown), the characters are stripped.
  */
 export async function parseChecked<P extends Parameters<OpenAI["chat"]["completions"]["parse"]>[0]>(
   params: P,
@@ -21,15 +23,14 @@ export async function parseChecked<P extends Parameters<OpenAI["chat"]["completi
   retry = false,
 ) {
   let completion = await openai().chat.completions.parse(params, options);
-  const garbled = () => hasControlChars(completion.choices[0]?.message.parsed);
-  if (garbled() && retry) {
+  if (retry && hasControlChars(completion.choices[0]?.message.parsed)) {
     console.warn("[ai] garbled output, asking again");
-    completion = await openai().chat.completions.parse(params, options);
+    completion = await openai().chat.completions.parse(params, { ...options, timeout: 20_000, maxRetries: 0 });
   }
-  if (garbled()) {
-    console.warn("[ai] garbled output, stripping control characters");
-    const message = completion.choices[0].message;
-    message.parsed = stripControlChars(message.parsed);
+  const message = completion.choices[0]?.message;
+  if (message && hasControlChars(message.parsed)) {
+    console.warn("[ai] garbled output", retry ? "after a retry" : "stripped");
+    message.parsed = finishParsed(message.parsed, retry);
   }
   return completion;
 }

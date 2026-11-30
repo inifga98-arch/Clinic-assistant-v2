@@ -153,7 +153,21 @@ const NUMBER_WORDS =
   /\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|diecis[eé]is|diecisiete|dieciocho|diecinueve|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|noventa|cien|ciento)\b/gi;
 
 /** "no había", "sin pérdida", "nunca hizo": the negation and the word after it. */
-const NEGATION = /(?<![\p{L}])(no|sin|nunca)\s+(\p{L}+)/gu;
+const NEGATION = /(?<![\p{L}])(no|sin|nunca)\s+(\p{L}+)(?:\s+(\p{L}+))?/gu;
+/** "sin embargo", "no obstante": connectors, not negations. */
+const CONNECTORS = new Set(["sin embargo", "no obstante", "no solo", "no sólo", "sin duda"]);
+/** After these, the negated word is the next one: "no había pérdida", "no se observa", "no le duele". */
+const AUXILIARIES = new Set(["había", "hay", "ha", "han", "habían", "tiene", "tenía", "tenían", "se", "le", "les", "lo", "la", "es", "era", "fue", "está", "estaba", "presenta", "presentaba", "refiere", "reporta"]);
+
+/** Every negation in the line ("no había pérdida") is written the same way in the facts. */
+function negationsInFacts(line: string, factsLower: string): boolean {
+  for (const [, neg, word, next] of line.toLowerCase().matchAll(NEGATION)) {
+    if (CONNECTORS.has(`${neg} ${word}`)) continue;
+    const phrase = AUXILIARIES.has(word) && next ? `${neg}\\s+${word}\\s+${next}` : `${neg}\\s+${word}`;
+    if (!new RegExp(`(^|[^\\p{L}])${phrase}($|[^\\p{L}])`, "u").test(factsLower)) return false;
+  }
+  return true;
+}
 
 /** Dates relative to today can't be checked against the record ("ayer", "hace 3 días"). */
 const RELATIVE_DATE = /\b(ayer|anteayer|antier|hoy|mañana|semana pasada|mes pasado|esta semana|este mes|hace\s+\S+)\b/i;
@@ -174,7 +188,12 @@ const factsBody = (factsText: string) => factsText.replace(/^\s*\d+\.\s/gm, "");
  *   "20 nov" doesn't count).
  * - Number words must appear as words in the facts.
  */
-export function groundedLine(line: string | null | undefined, factsText: string): string | null {
+export function groundedLine(
+  line: string | null | undefined,
+  factsText: string,
+  /** false for opinions ("No aumentar carga…"), which may say "no" without the facts saying it. */
+  checkNegations = true,
+): string | null {
   const t = line?.trim();
   if (!t) return null;
   if (RELATIVE_DATE.test(t)) return null;
@@ -182,9 +201,7 @@ export function groundedLine(line: string | null | undefined, factsText: string)
   const lower = body.toLowerCase();
   // A negation must be written in the facts: "no había pérdida de fuerza" when the note says
   // 4/5 is a false claim with no number to catch it (pilot rehearsal).
-  for (const [, neg, word] of t.toLowerCase().matchAll(NEGATION)) {
-    if (!new RegExp(`(^|[^\\p{L}])${neg}\\s+${word}($|[^\\p{L}])`, "u").test(lower)) return null;
-  }
+  if (checkNegations && !negationsInFacts(t, lower)) return null;
   for (const word of t.match(NUMBER_WORDS) ?? []) {
     if (!new RegExp(`\\b${word.toLowerCase()}\\b`).test(lower)) return null;
   }
@@ -228,6 +245,6 @@ export function groundedSuggestions(
 ): string[] {
   return suggestions
     .filter((s) => s.facts.some((f) => Number.isInteger(f) && f >= 1 && f <= factCount))
-    .map((s) => groundedLine(s.focus, factsText))
+    .map((s) => groundedLine(s.focus, factsText, false))
     .filter((s): s is string => !!s);
 }

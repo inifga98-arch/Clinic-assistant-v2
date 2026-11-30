@@ -26,6 +26,13 @@ const MAX_STATEMENTS = 6;
 // "Recomienda revisar…", "Evitar nadar…" (pilot rehearsal) are advice too, unless the record says them.
 const ADVICE =
   /\b(debe|deben|deber[ií]a|deber[ií]an|se recomienda|recomienda|recomiendan|recomiendo|recomendable|conviene|sugiero|sugiere|sugieren|se sugiere|es importante|hay que|prioridad|priorizar|evitar|evite|suspender|suspenda)\b/i;
+/** Each advice word with the word after it ("evitar nadar"): the record must say the same. */
+const ADVICE_PHRASE = new RegExp(`${ADVICE.source}(?:\\s+(\\p{L}+))?`, "giu");
+function adviceInCited(text: string, cited: string): boolean {
+  const record = cited.toLowerCase().replace(/\s+/g, " ");
+  return [...text.matchAll(ADVICE_PHRASE)].every((m) => record.includes(m[0].toLowerCase().replace(/\s+/g, " ")));
+}
+
 /** The answer goes with ASK_PROMPT and the options in one message (1,600 characters). */
 export const ANSWER_MAX = 1400;
 
@@ -84,8 +91,7 @@ export function groundedStatements(
     if (!ids.length) continue;
     const cited = ids.map((i) => `[${entries[i - 1].label}] ${entries[i - 1].text}`).join("\n");
     // Advice phrased as a fact goes to the suggestion, unless it is quoted from the record ("A: Debe evitar correr").
-    const advice = s.text.match(ADVICE)?.[0];
-    if (advice && !cited.toLowerCase().includes(advice.toLowerCase())) continue;
+    if (!adviceInCited(s.text, cited)) continue;
     const text = groundedLine(s.text, cited);
     if (text) out.push({ text: clip(sentence(text), 220), sources: [...new Set(ids.map((i) => entries[i - 1].label))] });
     if (out.length === MAX_STATEMENTS) break;

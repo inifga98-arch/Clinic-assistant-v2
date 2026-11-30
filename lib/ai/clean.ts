@@ -14,6 +14,17 @@ export function hasControlChars(value: unknown): boolean {
   return false;
 }
 
+/**
+ * The parsed output to use. `strict` (extractions saved into a locked record): garbled output is an
+ * error, so the therapist sends it again instead of confirming "flexin" (it reads like a typo).
+ * Otherwise (text only shown) the characters are removed.
+ */
+export function finishParsed<T>(value: T, strict: boolean): T {
+  if (!hasControlChars(value)) return value;
+  if (strict) throw new Error("ai: garbled output (control characters) after a retry");
+  return stripControlChars(value);
+}
+
 /** The same value with control characters removed from every string. */
 export function stripControlChars<T>(value: T): T {
   if (typeof value === "string") return value.replace(CONTROL_ALL, "") as T;

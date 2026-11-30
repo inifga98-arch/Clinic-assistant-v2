@@ -2,7 +2,7 @@
 import { zodResponseFormat } from "openai/helpers/zod";
 import { AskAnswerSchema } from "../lib/ai/ask-schema.ts";
 import { ASK_OPTIONS, askIntro, formatAnswer, groundedStatements, groundedSuggestion, isQuestion } from "../lib/agents/therapist/ask-format.ts";
-import { hasControlChars, stripControlChars } from "../lib/ai/clean.ts";
+import { finishParsed, hasControlChars, stripControlChars } from "../lib/ai/clean.ts";
 import { buildRecord, recordText, weeklyAdherence, type RecordData } from "../lib/agents/therapist/record-format.ts";
 
 let failed = 0;
@@ -191,6 +191,19 @@ eq(schemaOk, true, "AI schema is valid for Structured Outputs");
 eq(hasControlChars({ a: [{ m: "flexi" + String.fromCharCode(3) + "n" }] }), true, "control chars: found deep");
 eq(hasControlChars({ a: "línea 1" + String.fromCharCode(10) + "línea 2", t: "tab" + String.fromCharCode(9) }), false, "control chars: newlines and tabs are fine");
 eq(stripControlChars({ a: ["140" + String.fromCharCode(11) + "°"], n: 3, z: null }), { a: ["140°"], n: 3, z: null }, "control chars: stripped, other values kept");
+
+// ---------------------------------------------------------------- review fixes
+{
+  const cited = [{ label: "valoración 3 nov", text: "Indicaciones: evitar dormir del lado derecho." }];
+  eq(groundedStatements([{ text: "Evitar nadar hasta nueva valoración", sources: [1] }], cited).length, 0, "advice: the word after it must be in the record too");
+  eq(groundedStatements([{ text: "Evitar dormir del lado derecho", sources: [1] }], cited).length, 1, "advice: the record's own advice is kept");
+  eq(groundedStatements([{ text: "Debe evitar dormir del lado derecho", sources: [1] }], cited).length, 0, "advice: every advice word is checked");
+}
+eq(finishParsed({ m: "flexión" }, true), { m: "flexión" }, "garbled: clean output passes");
+eq(finishParsed({ m: "flexi" + String.fromCharCode(3) + "n" }, false), { m: "flexin" }, "garbled: display calls strip");
+let threw = false;
+try { finishParsed({ m: "flexi" + String.fromCharCode(3) + "n" }, true); } catch { threw = true; }
+eq(threw, true, "garbled: extractions fail rather than save stripped text");
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
