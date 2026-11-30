@@ -160,7 +160,7 @@ eq(["si tolera correr hoy", "no ha mejorado", "sí ya mejoró la rodilla"].map(r
 
 // ---------------------------------------------------------------- reassign texts
 eq(REASSIGN_OPTIONS.map((o) => o.id), ["yes", "no"], "reassign: options");
-has(reassignText("Laura Méndez Ruiz", "Terapeuta Simulador"), "¿Quieres que *Laura Méndez Ruiz* quede a tu cargo? Ahora la atiende Terapeuta Simulador.", "reassign: question");
+has(reassignText("Laura Méndez Ruiz", "Terapeuta Simulador"), "¿Quieres que *Laura Méndez Ruiz* quede a tu cargo? Ahora está con Terapeuta Simulador.", "reassign: question");
 has(reassignText("Laura Méndez Ruiz", null), "Ahora no tiene terapeuta asignado", "reassign: no owner");
 has(reassignedText("Laura Méndez Ruiz", "Terapeuta Simulador", true), "Le envié un aviso a Terapeuta Simulador.", "reassigned: notified");
 has(reassignedText("Laura Méndez Ruiz", "Terapeuta Simulador", false), "No pude avisarle a Terapeuta Simulador; coméntaselo.", "reassigned: not notified");
@@ -173,6 +173,9 @@ eq(nextStepText("after_handoff", "Listo.", "Laura Méndez Ruiz"), "Listo.\n\n¿A
 
 // ---------------------------------------------------------------- schema
 eq(typeof zodResponseFormat(HandoffSchema, "handoff").json_schema.name, "string", "schema: structured outputs");
+
+// ---------------------------------------------------------------- rehearsal fixes
+eq(reassignText("Mateo Ensayo Ruiz", "Terapeuta Simulador"), "¿Quieres que *Mateo Ensayo Ruiz* quede a tu cargo? Ahora está con Terapeuta Simulador.", "reassign: no gendered pronoun");
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

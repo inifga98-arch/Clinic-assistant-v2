@@ -3,7 +3,7 @@
 // code ("nota 20 nov") so the sources shown to the therapist can't be invented.
 // No runtime "@/" imports so scripts/check-ask.mts can test it.
 
-import { describeActivity, exerciseSummary, type ActivityLogLite, type ExerciseLogLite, type ExerciseSummary } from "./prep-logic";
+import { describeActivity, exerciseSummary, oneLine, type ActivityLogLite, type ExerciseLogLite, type ExerciseSummary } from "./prep-logic";
 import { shortDate } from "./prep-format";
 
 export interface RecordEntry {
@@ -141,7 +141,7 @@ export function buildRecord(r: RecordData): RecordEntry[] {
 
   const acts = [...r.activities].sort((a, b) => b.logged_at.localeCompare(a.logged_at)).slice(0, MAX_ACTIVITIES).reverse();
   for (const a of acts) {
-    const comment = a.comment?.trim() ? ` Comentario: ${a.comment.trim().slice(0, 200)}` : "";
+    const comment = a.comment?.trim() ? ` Comentario: ${oneLine(a.comment).slice(0, 200)}` : "";
     out.push({
       label: `registro ${shortDate(clinicDateOf(a.logged_at))}`,
       text: `${a.red_flag ? "⚠️ Alerta: " : ""}${describeActivity(a)}.${comment}`,

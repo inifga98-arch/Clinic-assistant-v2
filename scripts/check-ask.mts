@@ -2,6 +2,7 @@
 import { zodResponseFormat } from "openai/helpers/zod";
 import { AskAnswerSchema } from "../lib/ai/ask-schema.ts";
 import { ASK_OPTIONS, askIntro, formatAnswer, groundedStatements, groundedSuggestion, isQuestion } from "../lib/agents/therapist/ask-format.ts";
+import { finishParsed, hasControlChars, stripControlChars } from "../lib/ai/clean.ts";
 import { buildRecord, recordText, weeklyAdherence, type RecordData } from "../lib/agents/therapist/record-format.ts";
 
 let failed = 0;
@@ -172,6 +173,37 @@ eq([isQuestion("¿desde cuándo le duele?"), isQuestion("cómo iba la flexión a
 let schemaOk = true;
 try { zodResponseFormat(AskAnswerSchema, "ask_answer"); } catch { schemaOk = false; }
 eq(schemaOk, true, "AI schema is valid for Structured Outputs");
+
+// ---------------------------------------------------------------- rehearsal fixes
+{
+  const e = [{ label: "registro 29 nov", text: "Caer de la bicicleta: no puede levantar el brazo y tiene adormecimiento en la mano." }];
+  const g = groundedStatements([
+    { text: "Recomienda revisar fuerza, movilidad y sensibilidad del brazo", sources: [1] },
+    { text: "Evitar nadar hasta nueva valoración", sources: [1] },
+    { text: "Se sugiere suspender los ejercicios", sources: [1] },
+    { text: "No puede levantar el brazo y tiene adormecimiento en la mano", sources: [1] },
+  ], e);
+  eq(g.map((s) => s.text), ["No puede levantar el brazo y tiene adormecimiento en la mano."], "advice words dropped (recomienda, evitar, sugiere); quoted facts kept");
+  const quoted = groundedStatements([{ text: "Evitar impacto", sources: [1] }], [{ label: "valoración 3 nov", text: "Indicaciones: evitar impacto." }]);
+  eq(quoted.map((s) => s.text), ["Evitar impacto."], "advice written in the record is kept");
+}
+// Garbled AI output (control characters instead of accents) is detected and can be cleaned.
+eq(hasControlChars({ a: [{ m: "flexi" + String.fromCharCode(3) + "n" }] }), true, "control chars: found deep");
+eq(hasControlChars({ a: "línea 1" + String.fromCharCode(10) + "línea 2", t: "tab" + String.fromCharCode(9) }), false, "control chars: newlines and tabs are fine");
+eq(stripControlChars({ a: ["140" + String.fromCharCode(11) + "°"], n: 3, z: null }), { a: ["140°"], n: 3, z: null }, "control chars: stripped, other values kept");
+
+// ---------------------------------------------------------------- review fixes
+{
+  const cited = [{ label: "valoración 3 nov", text: "Indicaciones: evitar dormir del lado derecho." }];
+  eq(groundedStatements([{ text: "Evitar nadar hasta nueva valoración", sources: [1] }], cited).length, 0, "advice: the word after it must be in the record too");
+  eq(groundedStatements([{ text: "Evitar dormir del lado derecho", sources: [1] }], cited).length, 1, "advice: the record's own advice is kept");
+  eq(groundedStatements([{ text: "Debe evitar dormir del lado derecho", sources: [1] }], cited).length, 0, "advice: every advice word is checked");
+}
+eq(finishParsed({ m: "flexión" }, true), { m: "flexión" }, "garbled: clean output passes");
+eq(finishParsed({ m: "flexi" + String.fromCharCode(3) + "n" }, false), { m: "flexin" }, "garbled: display calls strip");
+let threw = false;
+try { finishParsed({ m: "flexi" + String.fromCharCode(3) + "n" }, true); } catch { threw = true; }
+eq(threw, true, "garbled: extractions fail rather than save stripped text");
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);

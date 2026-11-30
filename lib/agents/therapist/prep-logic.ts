@@ -86,6 +86,21 @@ export function exerciseSummary(
   return out;
 }
 
+/** A patient's comment on one line (the patient side saves "summary\nPaciente: «…»"). */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * What an alert line shows of the comment: the summary the patient side writes first, without
+ * the patient's own quote that follows ("summary\nPaciente: «…»"); the quote when it's all there is.
+ */
+export function alertComment(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const summary = lines.filter((l) => !/^Paciente:/i.test(l));
+  return oneLine((summary.length ? summary : lines).join(" "));
+}
+
 /** One compact line per activity log: "correr 25 min, dolor 5/10 frente de la rodilla desde el min 20". */
 export function describeActivity(a: ActivityLogLite): string {
   let s = a.activity.trim();
@@ -111,7 +126,7 @@ export function activityLines(logs: ActivityLogLite[], max = 3): { lines: string
     more: Math.max(0, plain.length - max),
     flags: newest
       .filter((a) => a.red_flag)
-      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${a.comment.trim()}` : describeActivity(a))),
+      .map((a) => (a.comment?.trim() ? `${describeActivity(a)}: ${alertComment(a.comment)}` : describeActivity(a))),
   };
 }
 
@@ -137,6 +152,23 @@ const normalizeUnits = (text: string) =>
 const NUMBER_WORDS =
   /\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|diecis[eé]is|diecisiete|dieciocho|diecinueve|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|noventa|cien|ciento)\b/gi;
 
+/** "no había", "sin pérdida", "nunca hizo": the negation and the word after it. */
+const NEGATION = /(?<![\p{L}])(no|sin|nunca)\s+(\p{L}+)(?:\s+(\p{L}+))?/gu;
+/** "sin embargo", "no obstante": connectors, not negations. */
+const CONNECTORS = new Set(["sin embargo", "no obstante", "no solo", "no sólo", "sin duda"]);
+/** After these, the negated word is the next one: "no había pérdida", "no se observa", "no le duele". */
+const AUXILIARIES = new Set(["había", "hay", "ha", "han", "habían", "tiene", "tenía", "tenían", "se", "le", "les", "lo", "la", "es", "era", "fue", "está", "estaba", "presenta", "presentaba", "refiere", "reporta"]);
+
+/** Every negation in the line ("no había pérdida") is written the same way in the facts. */
+function negationsInFacts(line: string, factsLower: string): boolean {
+  for (const [, neg, word, next] of line.toLowerCase().matchAll(NEGATION)) {
+    if (CONNECTORS.has(`${neg} ${word}`)) continue;
+    const phrase = AUXILIARIES.has(word) && next ? `${neg}\\s+${word}\\s+${next}` : `${neg}\\s+${word}`;
+    if (!new RegExp(`(^|[^\\p{L}])${phrase}($|[^\\p{L}])`, "u").test(factsLower)) return false;
+  }
+  return true;
+}
+
 /** Dates relative to today can't be checked against the record ("ayer", "hace 3 días"). */
 const RELATIVE_DATE = /\b(ayer|anteayer|antier|hoy|mañana|semana pasada|mes pasado|esta semana|este mes|hace\s+\S+)\b/i;
 const RELATIVE_PAST = /\b(ayer|anteayer|antier|semana pasada|mes pasado|hace\s+\S+)\b/i;
@@ -156,12 +188,20 @@ const factsBody = (factsText: string) => factsText.replace(/^\s*\d+\.\s/gm, "");
  *   "20 nov" doesn't count).
  * - Number words must appear as words in the facts.
  */
-export function groundedLine(line: string | null | undefined, factsText: string): string | null {
+export function groundedLine(
+  line: string | null | undefined,
+  factsText: string,
+  /** false for opinions ("No aumentar carga…"), which may say "no" without the facts saying it. */
+  checkNegations = true,
+): string | null {
   const t = line?.trim();
   if (!t) return null;
   if (RELATIVE_DATE.test(t)) return null;
   const body = factsBody(factsText);
   const lower = body.toLowerCase();
+  // A negation must be written in the facts: "no había pérdida de fuerza" when the note says
+  // 4/5 is a false claim with no number to catch it (pilot rehearsal).
+  if (checkNegations && !negationsInFacts(t, lower)) return null;
   for (const word of t.match(NUMBER_WORDS) ?? []) {
     if (!new RegExp(`\\b${word.toLowerCase()}\\b`).test(lower)) return null;
   }
@@ -205,6 +245,6 @@ export function groundedSuggestions(
 ): string[] {
   return suggestions
     .filter((s) => s.facts.some((f) => Number.isInteger(f) && f >= 1 && f <= factCount))
-    .map((s) => groundedLine(s.focus, factsText))
+    .map((s) => groundedLine(s.focus, factsText, false))
     .filter((s): s is string => !!s);
 }

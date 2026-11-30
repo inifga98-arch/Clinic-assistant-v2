@@ -1,7 +1,7 @@
 import "server-only";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { optionalEnv } from "@/lib/env";
-import { openai } from "./openai";
+import { parseChecked } from "./openai";
 import { SoapExtraction, SoapRevision } from "./soap-schema";
 
 // Flow B AI calls (T-4, T-6, T-7). The model only fills in and edits the note; code decides
@@ -34,7 +34,7 @@ const model = () => optionalEnv("OPENAI_EXTRACT_MODEL", "gpt-4.1");
 /** All of the therapist's notes for one session, in order, into one SOAP note and plan. */
 export async function extractSoap(transcripts: string[], ctx: NoteContext): Promise<SoapExtraction> {
   const notes = transcripts.map((t, i) => `Nota ${i + 1}:\n${t}`).join("\n\n");
-  const completion = await openai().chat.completions.parse({
+  const completion = await parseChecked({
     model: model(),
     messages: [
       {
@@ -44,7 +44,7 @@ export async function extractSoap(transcripts: string[], ctx: NoteContext): Prom
       { role: "user", content: `${context(ctx)}\n\n${notes}` },
     ],
     response_format: zodResponseFormat(SoapExtraction, "soap_note"),
-  });
+  }, undefined, true); // saved into the record: retry garbled output
   const parsed = completion.choices[0]?.message.parsed;
   if (!parsed) throw new Error("soap: no parse");
   return parsed;
@@ -52,7 +52,7 @@ export async function extractSoap(transcripts: string[], ctx: NoteContext): Prom
 
 /** Apply one correction or one answer to a follow-up question; returns the note and the paths changed. */
 export async function reviseSoap(note: SoapExtraction, instruction: string, ctx: NoteContext): Promise<SoapRevision> {
-  const completion = await openai().chat.completions.parse({
+  const completion = await parseChecked({
     model: model(),
     messages: [
       {
@@ -68,7 +68,7 @@ ${RULES}`,
       },
     ],
     response_format: zodResponseFormat(SoapRevision, "soap_revision"),
-  });
+  }, undefined, true); // saved into the record: retry garbled output
   const parsed = completion.choices[0]?.message.parsed;
   if (!parsed) throw new Error("soap: no parse");
   return parsed;

@@ -162,7 +162,7 @@ export function reassignAnswer(text: string): "yes" | "no" | null {
 }
 
 export function reassignText(patientName: string, ownerName: string | null): string {
-  const now = ownerName ? `Ahora la atiende ${ownerName}.` : "Ahora no tiene terapeuta asignado.";
+  const now = ownerName ? `Ahora está con ${ownerName}.` : "Ahora no tiene terapeuta asignado."; // no gendered pronoun
   return `¿Quieres que *${patientName}* quede a tu cargo? ${now}`;
 }
 

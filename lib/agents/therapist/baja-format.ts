@@ -62,6 +62,8 @@ export function bajaCard(c: {
   canNotify: boolean; // phone + privacy notice accepted
   clinicName: string;
   left: boolean; // "dejó de venir"
+  /** The newest red-flag log of the last 14 days: discharging right after one needs a second look. */
+  alert?: { date: string; text: string } | null;
 }): string {
   const owner = c.ownerName ? `A cargo de: ${c.ownerName}` : "Sin terapeuta asignado";
   const note = c.lastNote ? `última nota: ${shortDate(c.lastNote)}` : "sin notas confirmadas";
@@ -71,7 +73,10 @@ export function bajaCard(c: {
   const message = c.canNotify
     ? `Mensaje para ${c.firstName}:\n«${patientMessage(c.firstName, c.clinicName, c.left)}»`
     : "No le enviaré mensaje: no tiene WhatsApp registrado o no aceptó el aviso de privacidad.";
-  return [`🏁 *Baja de ${c.name}*`, `Motivo: ${c.reason}`, `${owner} · ${note}`, closes, "", message].join("\n");
+  const alert = c.alert
+    ? [`⚠️ Alerta reciente (${shortDate(c.alert.date)}): ${c.alert.text.replace(/[.;\s]+$/, "").slice(0, 160)}. Revísala antes de darle de baja.`]
+    : [];
+  return [`🏁 *Baja de ${c.name}*`, `Motivo: ${c.reason}`, `${owner} · ${note}`, ...alert, closes, "", message].join("\n");
 }
 
 export function confirmOptions(canNotify: boolean): Option[] {

@@ -1,6 +1,6 @@
 // Flow E pure-logic checks (no network, no DB). Run: npm run check
 import {
-  activityLines, exerciseSummary, groundedLine, groundedSuggestions, numbersIn, prepWindow,
+  activityLines, alertComment, exerciseSummary, groundedLine, groundedSuggestions, numbersIn, prepWindow,
 } from "../lib/agents/therapist/prep-logic.ts";
 import { PREP_MAX, factList, formatPrepBrief, noteText, shortDate, type PrepData } from "../lib/agents/therapist/prep-format.ts";
 import { NEXT_OPTIONS, nextStepText } from "../lib/agents/therapist/next-step-format.ts";
@@ -223,6 +223,25 @@ eq(schemaOk, true, "AI schema is valid for Structured Outputs");
   const full = [nextStepText("after_prep", "x".repeat(PREP_MAX), name), "", ...NEXT_OPTIONS.after_prep.map((o, i) => `${i + 1}. ${o.icon} ${o.title}`)].join(String.fromCharCode(10));
   eq(full.length <= 1600, true, `brief at its cap + options fits (${full.length})`);
 }
+
+// ---------------------------------------------------------------- rehearsal fixes
+// The patient side saves alert comments on two lines; the brief shows them on one.
+const twoLine = activityLines([{ activity: "Caer de la bicicleta", duration_min: null, pain_nprs: null, pain_location: null, onset_min: null, red_flag: true,
+  comment: "No puede levantar el brazo." + String.fromCharCode(10) + "Paciente: «me caí de la bici»", logged_at: "2026-11-29T20:00:00Z" }]);
+eq(twoLine.flags[0].includes(String.fromCharCode(10)), false, "alerts: a two-line comment becomes one line");
+eq(twoLine.flags[0], "Caer de la bicicleta: No puede levantar el brazo.", "alerts: the summary line, without the patient's quote");
+eq(alertComment("Paciente: «me caí»"), "Paciente: «me caí»", "alerts: a comment that is only the quote is kept");
+// A negation must be written in the facts ("no había pérdida de fuerza" when the note says 4/5).
+eq(groundedLine("No había pérdida de fuerza antes de la caída", "1. Supraespinoso 4/5."), null, "guard: invented negation dropped");
+eq(groundedLine("No hizo la sentadilla 2 veces", "1. No hizo la sentadilla 2 veces."), "No hizo la sentadilla 2 veces", "guard: a negation in the facts is kept");
+eq(groundedLine("Sin dolor al correr", "1. Correr 20 min, sin dolor."), "Sin dolor al correr", "guard: 'sin' in the facts is kept");
+
+// ---------------------------------------------------------------- review fixes (negations)
+eq(groundedLine("Sin embargo, el dolor bajó a 3/10", "1. Dolor 3/10."), "Sin embargo, el dolor bajó a 3/10", "guard: 'sin embargo' is a connector, not a negation");
+eq(groundedLine("No obstante, mejoró la flexión", "1. Mejoró la flexión."), "No obstante, mejoró la flexión", "guard: 'no obstante' is a connector");
+eq(groundedLine("No había pérdida de fuerza", "1. Supraespinoso 4/5. No había dolor nocturno."), null, "guard: 'no había' needs the word after it too");
+eq(groundedLine("No había dolor nocturno", "1. Supraespinoso 4/5. No había dolor nocturno."), "No había dolor nocturno", "guard: a negation written in the facts is kept");
+eq(groundedSuggestions([{ focus: "No aumentar carga hasta revisar la alerta", facts: [1] }], 1, "1. Alerta: caída de la bicicleta."), ["No aumentar carga hasta revisar la alerta"], "suggestions: opinions may say 'no' (no negation check)");
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
