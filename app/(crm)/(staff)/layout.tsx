@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { logout } from "../_lib/auth-actions";
 import { getStaff } from "../_lib/staff";
+import { StaffNav } from "./staff-nav";
 
 /** Header for logged-in pages. Pages call getStaff() themselves too (layouts don't re-run on navigation). */
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
@@ -26,6 +27,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             </form>
           </div>
         </div>
+        {viewer.isAdmin && <StaffNav />}
       </header>
       {children}
     </>

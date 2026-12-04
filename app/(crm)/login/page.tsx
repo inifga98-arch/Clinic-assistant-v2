@@ -11,7 +11,9 @@ export default async function LoginPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   if (await sessionEmail()) redirect("/pacientes");
-  const badLink = (await searchParams).error === "enlace";
+  const query = await searchParams;
+  const badLink = query.error === "enlace";
+  const newEmail = query.aviso === "correo";
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-12">
@@ -23,6 +25,11 @@ export default async function LoginPage({
         <p role="alert" className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
           El enlace ya no es válido: caducó, ya se usó o se abrió en otro navegador. Pide uno nuevo y ábrelo en este
           mismo navegador.
+        </p>
+      )}
+      {newEmail && (
+        <p role="status" className="mb-6 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm text-teal-900">
+          Guardamos tu correo nuevo. Entra con él.
         </p>
       )}
       <div className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-6">

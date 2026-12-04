@@ -2,18 +2,25 @@
 
 Pages for clinic staff: login (C-1), patient list (C-2), patient page with timeline (C-3, C-4),
 PDF export (C-7). See `docs/prd.md` → "CRM" and
-`docs/superpowers/specs/2026-12-03-crm-login-patient-list-design.md`.
+`docs/superpowers/specs/2026-12-03-crm-login-patient-list-design.md`; Equipo (onboarding screen 1):
+`docs/superpowers/specs/2026-12-04-crm-equipo-design.md`.
 
 - Read data as the logged-in user with `crmClient()` (`_lib/supabase.ts`: anon key + session
   cookie), so the RLS policies in `supabase/migrations/0001_init.sql` limit staff to their own
-  clinic. Do not use `lib/db/server.ts` (service role) to render CRM pages. Its only CRM use is the
-  login action's "is this an active staff email?" check.
+  clinic. Do not use `lib/db/server.ts` (service role) to render CRM pages. It is used only in
+  server actions: the login action's "is this an active staff email?" check, and the Equipo
+  actions (`(staff)/equipo/actions.ts`), which write staff and pass on patients. Staff may only
+  read (`staff_read` policies), so those actions check `requireAdmin()` first, load the person by
+  id and the admin's clinic, validate again with the form's function, and filter every write by
+  that clinic.
 - Every page and server action starts with `getStaff()` (`_lib/staff.ts`): no login → `/login`,
   a login without an active staff row → `/sin-acceso`. `proxy.ts` at the root only refreshes the
   session cookie and redirects logged-out visitors; it is not the security check.
 - Staff log in with a Supabase Auth magic link. A login only sees data if its email matches an
   active row in `therapists` (see `current_clinic_id()`). Reception staff are `therapists` rows
   with `role = 'coordinator'` (migration 0005): CRM only, no WhatsApp.
+- Equipo pages and actions call `requireAdmin()` (`is_admin`); the header shows "Pacientes ·
+  Equipo" to admins only, which is convenience, not the check.
 - Pure logic lives in `_lib/*-logic.ts` / `_lib/patient-list.ts`, checked by
   `scripts/check-crm.mts` (`npm run check`).
 - Local login without an email: `npm run login-link -- tu@clinica.com` prints a one-time link.
@@ -25,3 +32,7 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/auth/confirm` | the link lands here (`?code=` or `?token_hash=&type=`), then `/pacientes` |
 | `/pacientes` | patient list: `?q=` search, `?terapeuta=todos\|sin\|<id>`, `?estado=baja` |
 | `/sin-acceso` | logged in, but not an active staff member |
+| `/equipo` | staff list (admins) |
+| `/equipo/nuevo` | Agregar persona |
+| `/equipo/<id>` | Editar, Desactivar (passing patients on), Reactivar |
+| `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |

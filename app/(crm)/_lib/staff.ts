@@ -6,6 +6,7 @@ import { crmClient, sessionEmail } from "./supabase";
 
 export type StaffContext = {
   viewer: Viewer & { fullName: string; isAdmin: boolean };
+  clinicId: string;
   clinicName: string;
   /** The clinic's staff, active or not, without emails or phones. */
   staff: ListStaff[];
@@ -28,7 +29,7 @@ export const lookupStaff = cache(async (): Promise<StaffLookup> => {
   // RLS: only the clinic of this login's email (current_clinic_id()) is readable.
   const [staffRes, clinicRes] = await Promise.all([
     supabase.from("therapists").select("id, full_name, role, active, is_admin, email"),
-    supabase.from("clinics").select("name").maybeSingle(),
+    supabase.from("clinics").select("id, name").maybeSingle(),
   ]);
   if (staffRes.error) throw new Error(`CRM: could not read staff (${staffRes.error.code})`);
   if (clinicRes.error) throw new Error(`CRM: could not read the clinic (${clinicRes.error.code})`);
@@ -42,6 +43,7 @@ export const lookupStaff = cache(async (): Promise<StaffLookup> => {
     kind: "staff",
     context: {
       viewer: { id: me.id, role: me.role, fullName: me.full_name, isAdmin: me.is_admin },
+      clinicId: clinicRes.data.id as string,
       clinicName: clinicRes.data.name as string,
       staff: rows.map(({ id, full_name, role, active }) => ({ id, full_name, role, active })),
     },
@@ -57,4 +59,13 @@ export async function getStaff(): Promise<StaffContext> {
   if (found.kind === "no-session") redirect("/login");
   if (found.kind === "no-access") redirect("/sin-acceso");
   return found.context;
+}
+
+/**
+ * The Equipo door: the context for an active admin, or null (the page explains, an action refuses).
+ * Hiding the link is only convenience; every Equipo page and action calls this.
+ */
+export async function requireAdmin(): Promise<StaffContext | null> {
+  const context = await getStaff();
+  return context.viewer.isAdmin ? context : null;
 }
