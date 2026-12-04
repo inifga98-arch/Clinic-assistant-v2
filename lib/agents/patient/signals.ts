@@ -62,7 +62,9 @@ export const RED_FLAG_LABELS: Record<RedFlag, string> = {
 /** Patterns run on normalize()d text (no accents, lowercase). */
 const FLAG_PATTERNS: Array<{ flag: RedFlag; pattern: RegExp; negatable: boolean }> = [
   { flag: "swelling", pattern: /\b(hinchad[oa]s?|hinchazon|se (me )?hincho|inflamad[oa]s?|inflamacion)\b/, negatable: true },
-  { flag: "numbness", pattern: /\b(entumid[oa]s?|entumecid[oa]s?|entumecimiento|adormecid[oa]s?|hormigueo|no siento (la|el|mi|los|las)\b)/, negatable: true },
+  { flag: "numbness", pattern: /\b(entumid[oa]s?|entumecid[oa]s?|entumecimiento|adormecid[oa]s?|adormecimiento|hormigueo|cosquilleo|no siento (la|el|mi|los|las)\b)/, negatable: true },
+  // "se me durmió la mano", "tengo la pierna dormida": a limb falling asleep, not sleep.
+  { flag: "numbness", pattern: /\b(se me (durmio|duerme|durmieron|duermen|esta durmiendo)|(mano|manos|pie|pies|pierna|piernas|brazo|brazos|dedo|dedos|rodilla|tobillo|cara|espalda|gluteo|muslo) dormid[oa]s?)\b/, negatable: true },
   { flag: "fever", pattern: /\b(fiebre|calentura)\b/, negatable: true },
   { flag: "fall", pattern: /\b(me cai|me caigo|me resbale|una caida|tuve una caida|me fui al suelo)\b/, negatable: true },
   { flag: "much_worse", pattern: /\b(mucho peor|muchisimo peor|cada vez peor|peor que nunca)\b/, negatable: false },
