@@ -124,6 +124,26 @@ export function looksLikeActivity(text: string): boolean {
   return /\b(corr\w*|trot\w*|camin\w*|nad[eoa]\w*|natacion|bici\w*|pedal\w*|spinning|escaleras|gimnasio|gym|pesas|levant\w*|yoga|pilates|bail\w*|futbol|tenis|padel|basquet|carrera|senderismo|escal\w*|\d+ ?km)\b/.test(t);
 }
 
+const ACTIVITY_NAMES: Array<[RegExp, string]> = [
+  [/\b(corr\w*|trot\w*|carrera)\b/, "Correr"],
+  [/\b(camin\w*|senderismo)\b/, "Caminar"],
+  [/\b(nad[eoa]\w*|natacion)\b/, "Nadar"],
+  [/\b(bici\w*|pedal\w*|spinning)\b/, "Bicicleta"],
+  [/\bescaleras\b/, "Subir escaleras"],
+  [/\b(gimnasio|gym|pesas|levant\w*)\b/, "Gimnasio"],
+  [/\byoga\b/, "Yoga"],
+  [/\bpilates\b/, "Pilates"],
+  [/\b(bail\w*)\b/, "Bailar"],
+  [/\bfutbol\b/, "Fútbol"],
+  [/\b(tenis|padel)\b/, "Tenis"],
+];
+
+/** Rules-only activity name, for when the model is unavailable: "corrí 20 min" -> "Correr". */
+export function activityNameIn(text: string): string | null {
+  const t = normalize(text);
+  return ACTIVITY_NAMES.find(([re]) => re.test(t))?.[1] ?? null;
+}
+
 const WORD_MINUTES: Array<[RegExp, number]> = [
   [/\bhora y media\b/, 90],
   [/\bhora y cuarto\b/, 75],
