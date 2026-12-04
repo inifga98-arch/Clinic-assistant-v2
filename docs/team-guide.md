@@ -12,7 +12,7 @@ Status as of 24 Nov 2026. Read with `CLAUDE.md` (rules, folder ownership) and `d
 
 | Workstream | Built | Still to build |
 | --- | --- | --- |
-| Patient agent (Cherub) | P-1 consent, P-3/P-4 check-ins, P-5 activity logs (incl. voice), P-6 red flags, P-8 opt-out, P-2 reminder code | A schedule that calls `/api/cron/reminders` (Vercel Hobby cron runs at most once a day); approved Twilio templates; P-7 forward questions to the therapist; P-9 pause after missed reminders; red-flag alert outside the therapist's 24 h window |
+| Patient agent (Cherub) | P-1 consent, P-3/P-4 check-ins, P-5 activity logs (incl. voice, with confirm), P-6 red flags, P-8 opt-out, P-2 reminders, patient details after consent, P-7 questions, P-9 pause, discharged patients, generic therapist notice, `sendWelcomeTemplate`, `sendPlanToPatient`, GitHub Actions schedule (4 Dec: `docs/superpowers/specs/2026-12-04-patient-finish-design.md`) | The registered WhatsApp sender and approved templates (welcome, reminder, notice, plan); `CRON_SECRET` as a GitHub repo secret |
 | CRM (Marina) | Nothing yet | All of it (order below) |
 | Therapist agent (Iñigo) | Menu, Flow A (new patient + initial evaluation), Flow B (session note + home plan) | Flows E, F |
 

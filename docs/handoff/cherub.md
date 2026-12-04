@@ -114,3 +114,39 @@ window. Piece 2 above can be built and tested now; it doesn't depend on any of t
   coordinator imported (`docs/superpowers/specs/2026-11-29-clinic-onboarding-design.md`). It only
   ever sends the approved welcome template (`TWILIO_TEMPLATE_WELCOME`), never free text, and the
   patient's reply continues in your welcome flow as today.
+
+## 6. Built on 4 Dec 2026 (branch `feature/patient-finish`)
+
+Everything in §2, §3 and §5, plus rehearsal findings 6, 10 and 11, P-7, P-9 and a schedule.
+Design: `docs/superpowers/specs/2026-12-04-patient-finish-design.md`.
+
+**Before merging:** run `supabase/migrations/0004_patient_details.sql` in the Supabase SQL editor,
+then `supabase/tests/0004_check.sql` (rolls back). Then this simulator script, as the synthetic
+patient Lucía Prueba Uno (`--reset` first). Expected replies are in brackets.
+
+    npm run simulate -- --as "lucia prueba" --reset
+    hola                       [welcome with ✅ Acepto / ❌ No acepto]
+    1                          [reminders? ✅ / ❌]
+    1                          [times with ⏰]
+    7 pm                       [reminder set, then "Para completar tu expediente…" and the date question]
+    31/02/1990                 [didn't understand the date, example]
+    14/03/1991                 [sex: 1. Femenino 2. Masculino 3. Prefiero no decir]
+    3                          [email question]
+    omitir                     [emergency contact question]
+    Rosa Méndez, mi mamá       [asks Rosa's phone]
+    55 1111 2222               [*Tus datos* block]
+    hice mis ejercicios        [pain question with an example]
+    2                          [*Registrado* block, ¡Bien hecho! 💪, 🏃 / ✅]
+    1                          [activity prompt with an example]
+    corrí 25 min, a los 20 me dolió la rodilla, como un 5   [asks where, or saves]
+    ¿puedo correr mañana?      [forwarded to the therapist, never answered]
+    se me durmió la mano       [red-flag reply with 911; alert to the therapist]
+
+Voice: `npm run simulate -- --as "lucia prueba" --audio <a voice note describing a run>` should
+show "🎙️ Esto entendí" with ✅ Guardar / ✏️ Corregir; reply `fueron 30 minutos`, then `1`.
+
+Reminders for one patient only: `npm run reminders -- --dry --phone "+52 55 0000 9101"`.
+
+**After merging:** set `CRON_SECRET` in Vercel and the same value as a GitHub repo secret
+(Settings → Secrets and variables → Actions) so `.github/workflows/reminders.yml` runs. Optional
+until the sender exists: `TWILIO_TEMPLATE_NOTICE`, `TWILIO_TEMPLATE_PLAN`.
