@@ -243,6 +243,9 @@ eq(groundedLine("No había pérdida de fuerza", "1. Supraespinoso 4/5. No había
 eq(groundedLine("No había dolor nocturno", "1. Supraespinoso 4/5. No había dolor nocturno."), "No había dolor nocturno", "guard: a negation written in the facts is kept");
 eq(groundedSuggestions([{ focus: "No aumentar carga hasta revisar la alerta", facts: [1] }], 1, "1. Alerta: caída de la bicicleta."), ["No aumentar carga hasta revisar la alerta"], "suggestions: opinions may say 'no' (no negation check)");
 
+// Fact-check PR: a negation in another tense of the same verb is still the record's negation.
+eq(groundedLine("Al correr 10 min presentó dolor 8/10 y no pudo apoyar", "1. correr 10 min, dolor 8/10. La rodilla se inflamó y no puede apoyar."), "Al correr 10 min presentó dolor 8/10 y no pudo apoyar", "negation: another tense of the same verb is kept");
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

@@ -163,7 +163,10 @@ const AUXILIARIES = new Set(["había", "hay", "ha", "han", "habían", "tiene", "
 function negationsInFacts(line: string, factsLower: string): boolean {
   for (const [, neg, word, next] of line.toLowerCase().matchAll(NEGATION)) {
     if (CONNECTORS.has(`${neg} ${word}`)) continue;
-    const phrase = AUXILIARIES.has(word) && next ? `${neg}\\s+${word}\\s+${next}` : `${neg}\\s+${word}`;
+    // Words compared by their first two letters, so another tense of the same verb still matches
+    // ("no pudo apoyar" / "no puede apoyar"); the fact check (fact-check.ts) judges the meaning.
+    const stem = (w: string) => `${w.slice(0, 2)}\\p{L}*`;
+    const phrase = AUXILIARIES.has(word) && next ? `${neg}\\s+${stem(word)}\\s+${stem(next)}` : `${neg}\\s+${stem(word)}`;
     if (!new RegExp(`(^|[^\\p{L}])${phrase}($|[^\\p{L}])`, "u").test(factsLower)) return false;
   }
   return true;
