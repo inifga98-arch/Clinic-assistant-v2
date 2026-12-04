@@ -1,0 +1,32 @@
+# P-2 reminder schedule (docs/superpowers/specs/2026-12-04-patient-finish-design.md, W9).
+# Vercel Hobby cron runs at most once a day; reminders need ~15 min. GitHub calls the
+# endpoint instead. Needs the repo secret CRON_SECRET, equal to CRON_SECRET in Vercel.
+# Without it the job skips (green), so nothing breaks before it is set up.
+# GitHub may start scheduled runs a few minutes late; the scheduler tolerates up to 2 h.
+name: Reminders
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: reminders
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the reminder endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          URL: ${{ vars.REMINDERS_URL || 'https://clinic-assistant-v2.vercel.app/api/cron/reminders' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set; skipping."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" "$URL"
