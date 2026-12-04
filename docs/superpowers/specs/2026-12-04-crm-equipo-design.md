@@ -194,11 +194,38 @@ The only shared change is that one line in `.env.example`. It imports Iñigo's
   - phone width.
 - **Gate:** typecheck (0 `error TS`), lint, check, build, a fresh review of the branch.
 
+## Decided while building (4 Dec)
+
+- **Email is optional for therapists** (required for coordinators and admins). The database allows it,
+  and a therapist who only uses WhatsApp shouldn't be blocked from being added or edited.
+- **Nobody removes their own admin**, and **the only admin can't change their own email** (a typo
+  would leave nobody able to open Equipo). Both keep a clinic from locking itself out.
+- **The Listo page stays reachable** from each person's page ("Ver el mensaje de bienvenida"), and
+  it has an "Abrir en WhatsApp" button (wa.me with the text ready) next to "Copiar mensaje".
+- **Duplicate messages never name another clinic's people** ("ya está registrado en Bitácora con
+  otra persona"). They do reveal that a number or email exists somewhere in Bitácora; that is the
+  point of the check.
+- **Patients are counted for everyone.** Patients left on someone out of the team (a deactivation
+  that failed halfway) or on a coordinator (a WhatsApp registration racing a role change) are
+  flagged in the list ("Aún tiene N pacientes activos") and the person's page offers "Pasar
+  pacientes".
+- Saving someone as Coordinación discharges any practice patient they still have, on every save, so
+  a save after a failure finishes the job. Reactivating someone doesn't make a new practice patient
+  (their phone already wrote, so no welcome tour either).
+
 ## Known limits
 
 - No history of who changed what (only `created_at`). Fine for a pilot clinic with one or two
   admins.
 - Deactivation is several writes, not one transaction (see Approaches); safe to retry.
+- The "last admin" rule is checked in the server, not the database: two admins removing each
+  other at the same second could both succeed. A database guard (a trigger refusing zero active
+  admins per clinic) is a possible migration for Iñigo.
+- Nothing in the database stops an active patient being assigned to an inactive therapist or a
+  coordinator (a voice note already being processed when someone is deactivated). The list flags
+  it; a trigger would prevent it.
+- Staff and patient phones are unique per table, not across them: an admin and a WhatsApp
+  registration saving the same number at the same second could both succeed.
 - An admin can't move *some* of a person's patients to one therapist and the rest to another:
   that's Pendientes (screen 3), with bulk reassignment.
 
@@ -213,5 +240,7 @@ function.
 - Is `clinics.whatsapp_number` filled for Clínica Bosques? The Listo text shows it (fallback:
   `TWILIO_WHATSAPP_FROM`). And the Sandbox join code for `TWILIO_SANDBOX_JOIN`?
 - Later: a `security definer` function for "last message per staff member", for the column.
+- Later, optional: triggers for the three races in Known limits (zero admins, patients on an
+  inactive therapist or coordinator, one number on a staff row and a patient).
 - OK that Equipo actions write with the service role after the admin check (the onboarding spec's
   plan)?
