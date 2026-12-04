@@ -1,5 +1,6 @@
 import "server-only";
 import type { AgentResult, ConversationState, TherapistContext } from "@/lib/agents/types";
+import { confirmStatements } from "@/lib/ai/fact-check";
 import { numberedFacts, writePrepBrief } from "@/lib/ai/prep-brief";
 import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import { deleteTwilioMedia } from "@/lib/whatsapp/media";
@@ -122,6 +123,16 @@ export async function sendPrep(phone: string, patientId: string): Promise<AgentR
       lastSession: data.lastSession ? groundedLine(raw.last_session, factsText) : null,
       suggestions: groundedSuggestions(raw.suggestions, facts.length, factsText).slice(0, 3),
     };
+    // Fact check the last-session line against the note itself (suggestions are labelled opinions).
+    if (ai.lastSession && data.lastSession) {
+      const note = data.lastSession;
+      const evidence = [note.pain != null ? `Dolor ${note.pain}/10.` : "", note.text, note.headline ?? ""].filter(Boolean).join(" ");
+      const verdicts = await confirmStatements([{ statement: ai.lastSession, evidence }], 8_000);
+      if (verdicts && !verdicts[0]) {
+        console.warn("[prep] fact check dropped the last-session line", patient.id);
+        ai = { ...ai, lastSession: null };
+      }
+    }
     const dropped = raw.suggestions.length - ai.suggestions.length;
     if (dropped > 0 || (raw.last_session && data.lastSession && !ai.lastSession)) {
       console.warn("[prep] dropped ungrounded AI lines", patient.id, { dropped, lastSession: raw.last_session });

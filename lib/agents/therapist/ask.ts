@@ -1,12 +1,14 @@
 import "server-only";
 import type { AgentResult, TherapistContext } from "@/lib/agents/types";
 import { answerFromRecord, type AskTurn } from "@/lib/ai/ask-record";
+import { confirmStatements } from "@/lib/ai/fact-check";
 import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import { deleteTwilioMedia } from "@/lib/whatsapp/media";
 import { sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ASK_OPTIONS, ASK_PROMPT, askIntro, formatAnswer, groundedStatements, groundedSuggestion, isSmallTalk } from "./ask-format";
 import { startBajaFor } from "./baja";
 import { wantsBaja } from "./baja-format";
+import { checkTimeout, evidenceFor, keepConfirmed } from "./fact-check-logic";
 import { getPatient } from "./patient-store";
 import { shortDate } from "./prep-format";
 import { buildRecord, recordText } from "./record-format";
@@ -78,7 +80,11 @@ export async function handleAsk(ctx: TherapistContext): Promise<AgentResult> {
   let answer: string;
   try {
     const raw = await answerFromRecord(record, current.history, question, shortDate(data.today));
-    const statements = groundedStatements(raw.statements, entries);
+    const guarded = groundedStatements(raw.statements, entries);
+    // Fact check: the cited entries must say each statement (a side, a body part, a cause…).
+    const timeout = checkTimeout(message.receivedAt, 10_000); // inside the 60 s webhook
+    const verdicts = timeout ? await confirmStatements(guarded.map((s) => ({ statement: s.text, evidence: evidenceFor(s.sources, entries) })), timeout) : null;
+    const statements = keepConfirmed(guarded, verdicts);
     // The opinion may propose new loads, but a date or measure it quotes must be in the record.
     const suggestion = groundedSuggestion(raw.suggestion, record);
     if (statements.length < raw.statements.length || (raw.suggestion && !suggestion)) {

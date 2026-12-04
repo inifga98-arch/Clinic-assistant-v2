@@ -159,12 +159,40 @@ const CONNECTORS = new Set(["sin embargo", "no obstante", "no solo", "no sólo",
 /** After these, the negated word is the next one: "no había pérdida", "no se observa", "no le duele". */
 const AUXILIARIES = new Set(["había", "hay", "ha", "han", "habían", "tiene", "tenía", "tenían", "se", "le", "les", "lo", "la", "es", "era", "fue", "está", "estaba", "presenta", "presentaba", "refiere", "reporta"]);
 
+/** Irregular verbs whose tenses share no stem ("pudo" / "puede"): one key per verb. */
+const IRREGULAR: Record<string, string> = Object.fromEntries(
+  [
+    ["poder", "puede pueden pudo pudieron podía podían pude puedo"],
+    ["hacer", "hace hacen hizo hicieron hacía hacían hago hice"],
+    ["tener", "tiene tienen tuvo tuvieron tenía tenían tengo tuve"],
+    ["ir", "va van fue fueron iba iban voy fui"],
+    ["querer", "quiere quieren quiso quisieron quería querían"],
+    ["sentir", "siente sienten sintió sintieron sentía sentían"],
+  ].flatMap(([key, forms]) => forms.split(" ").map((f) => [f, key])),
+);
+
+/**
+ * Two forms of the same word: an irregular verb's forms, or the same stem (the word without its
+ * last two letters, at least four letters: "presenta" / "presentaba", "realizó" / "realizaba").
+ */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (IRREGULAR[a] || IRREGULAR[b]) return IRREGULAR[a] === IRREGULAR[b];
+  const stem = (w: string) => w.slice(0, Math.max(4, w.length - 2));
+  return a.length >= 4 && b.length >= 4 && (stem(a) === stem(b) || a.startsWith(stem(b)) || b.startsWith(stem(a)));
+}
+
 /** Every negation in the line ("no había pérdida") is written the same way in the facts. */
 function negationsInFacts(line: string, factsLower: string): boolean {
   for (const [, neg, word, next] of line.toLowerCase().matchAll(NEGATION)) {
     if (CONNECTORS.has(`${neg} ${word}`)) continue;
-    const phrase = AUXILIARIES.has(word) && next ? `${neg}\\s+${word}\\s+${next}` : `${neg}\\s+${word}`;
-    if (!new RegExp(`(^|[^\\p{L}])${phrase}($|[^\\p{L}])`, "u").test(factsLower)) return false;
+    // Another tense of the same verb still matches ("no pudo apoyar" / "no puede apoyar"); a
+    // different word doesn't. The fact check (fact-check.ts) judges the meaning on top.
+    const aux = AUXILIARIES.has(word) && !!next;
+    const found = [...factsLower.matchAll(NEGATION)].some(
+      ([, n, w, x]) => n === neg && sameWord(w, word) && (!aux || (!!x && sameWord(x, next!))),
+    );
+    if (!found) return false;
   }
   return true;
 }

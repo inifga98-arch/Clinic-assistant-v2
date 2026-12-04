@@ -1,5 +1,6 @@
 import "server-only";
 import type { AgentResult, ConversationState, TherapistContext } from "@/lib/agents/types";
+import { confirmStatements } from "@/lib/ai/fact-check";
 import { writeHandoff } from "@/lib/ai/handoff-brief";
 import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import type { Patient } from "@/lib/db/types";
@@ -12,6 +13,7 @@ import { loadHandoff, reassign, therapistById } from "./handoff-store";
 import { offerNextStep } from "./next-step";
 import { looksLikeName, matchPatients, namesInText, patientLabel, type PatientRef } from "./patient-match";
 import { clinicPatients } from "./patient-picker";
+import { checkTimeout, evidenceFor, keepConfirmedSections } from "./fact-check-logic";
 import { getPatient } from "./patient-store";
 import { shortDate } from "./prep-format";
 import { buildRecord, recordText } from "./record-format";
@@ -112,7 +114,13 @@ export async function sendHandoff(ctx: TherapistContext, patientId: string): Pro
   const text = recordText(entries);
   let ai: HandoffAiGrounded | null = null;
   try {
-    ai = groundHandoff(await writeHandoff(text, shortDate(record.today)), entries, text);
+    const guarded = groundHandoff(await writeHandoff(text, shortDate(record.today)), entries, text);
+    // Fact check every record statement (not the open questions, which are labelled opinions).
+    const sections = [guarded.timeline, guarded.worked, guarded.precautions];
+    const timeout = checkTimeout(ctx.message.receivedAt, 10_000); // inside the 60 s webhook
+    const verdicts = timeout ? await confirmStatements(sections.flat().map((s) => ({ statement: s.text, evidence: evidenceFor(s.sources, entries) })), timeout) : null;
+    const [timeline, worked, precautions] = keepConfirmedSections(sections, verdicts);
+    ai = { ...guarded, timeline, worked, precautions };
   } catch (err) {
     console.error("[handoff] brief AI failed; sending the facts only", patient.id, err);
   }
