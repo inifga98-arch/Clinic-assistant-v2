@@ -10,7 +10,7 @@ import {
   type ListStaff,
   type Viewer,
 } from "../app/(crm)/_lib/patient-list.ts";
-import { confirmTarget, escapeLike, loginEmail } from "../app/(crm)/_lib/login-logic.ts";
+import { confirmTarget, escapeLike, loginEmail, proxyRedirects, quietLinkError } from "../app/(crm)/_lib/login-logic.ts";
 import { DEMO_REASON } from "../lib/agents/therapist/onboarding-format.ts";
 
 let failed = 0;
@@ -79,6 +79,12 @@ eq(matches(lucia, "+52 55 0000 1001"), true, "search: phone with +52 and without
 eq(matches(lucia, "5215500001001"), true, "search: phone as stored");
 eq(matches(lucia, "9999"), false, "search: other digits do not match");
 eq(matches(patients[3], "1001"), false, "search: digits never match a patient without a phone");
+eq(matches(lucia, "+52 55 0000"), true, "search: partial phone with +52 finds a number stored with WhatsApp's 1");
+eq(matches(lucia, "+521 55 0000"), true, "search: partial phone with +521");
+eq(matches(lucia, "+52 1 55 0000"), true, "search: partial phone with +52 1");
+eq(matches(lucia, "+52 99"), false, "search: +52 with other digits");
+eq(matches({ full_name: "Iñigo Fernández", phone: null }, "iñigo"), true, "search: ñ typed");
+eq(matches({ full_name: "Iñigo Fernández", phone: null }, "inigo fernandez"), true, "search: ñ and á typed without accents");
 
 // ---------------------------------------------------------------- address parsing
 eq(parseListParams({}, anaViewer, activeTherapistIds), { q: "", therapist: ANA, discharged: false }, "therapist starts on their own patients");
@@ -87,6 +93,7 @@ eq(parseListParams({ terapeuta: "todos" }, anaViewer, activeTherapistIds).therap
 eq(parseListParams({ terapeuta: "sin" }, anaViewer, activeTherapistIds).therapist, "none", "terapeuta=sin");
 eq(parseListParams({ terapeuta: LUIS }, anaViewer, activeTherapistIds).therapist, LUIS, "terapeuta=<id of an active therapist>");
 eq(parseListParams({ terapeuta: OLD }, anaViewer, activeTherapistIds).therapist, ANA, "a deactivated therapist's id falls back to the default");
+eq(parseListParams({ terapeuta: COORD }, anaViewer, activeTherapistIds).therapist, ANA, "a coordinator's id is not a therapist filter: default");
 eq(parseListParams({ terapeuta: "x' or 1=1" }, coordViewer, activeTherapistIds).therapist, "all", "unknown value falls back to the default");
 eq(parseListParams({ estado: "baja" }, anaViewer, activeTherapistIds).discharged, true, "estado=baja");
 eq(parseListParams({ estado: "otra" }, anaViewer, activeTherapistIds).discharged, false, "unknown estado: active");
@@ -144,12 +151,12 @@ eq(luciaRow.dischargedOn, null, "active patient: no discharge date");
 
 // therapist filter options
 eq(view(anaViewer).therapistOptions, [
-  { value: "todos", label: "Todos los terapeutas", selected: false },
+  { value: "todos", label: "Todo el equipo", selected: false },
   { value: ANA, label: "Tú (Ana Torres)", selected: true },
   { value: LUIS, label: "Luis Báez", selected: false },
   { value: "sin", label: "Sin asignar", selected: false },
 ], "options for a therapist: Todos, Tú first, active therapists, Sin asignar");
-eq(view(coordViewer).therapistOptions.map((o) => o.label), ["Todos los terapeutas", "Ana Torres", "Luis Báez", "Sin asignar"], "options for a coordinator: no coordinators, no deactivated");
+eq(view(coordViewer).therapistOptions.map((o) => o.label), ["Todo el equipo", "Ana Torres", "Luis Báez", "Sin asignar"], "options for a coordinator: no coordinators, no deactivated");
 eq(view(coordViewer).therapistOptions[0].selected, true, "coordinator: Todos selected");
 
 // tabs
@@ -166,6 +173,8 @@ eq(view(luisViewer, { estado: "baja" }).empty, { kind: "mine", discharged: true,
 eq(view(coordViewer, { estado: "baja" }, patients.filter((p) => p.status === "active")).empty, { kind: "discharged" }, "empty: no discharged patients visible");
 eq(view(anaViewer, { q: "zzz" }).empty, { kind: "match", q: "zzz", clearHref: "/pacientes?terapeuta=todos" }, "empty: search matches nothing");
 eq(view(coordViewer, { terapeuta: LUIS, estado: "baja" }).empty, { kind: "match", q: "", clearHref: "/pacientes?estado=baja" }, "empty: filter matches nothing, keep the tab");
+eq(view(coordViewer, {}, [patients[2]]).empty, { kind: "no-active", dischargedHref: "/pacientes?estado=baja" }, "empty: no active patients but some discharged → link to Dados de baja, not a dead-end 'Quitar filtros'");
+eq(view(coordViewer, {}, [patients[2], patients[5]]).empty, { kind: "no-active", dischargedHref: "/pacientes?estado=baja" }, "empty: only someone else's practice patient is active → still 'no active'");
 eq(view(anaViewer).empty, null, "not empty");
 
 // truncation is passed through
@@ -178,7 +187,24 @@ eq(loginEmail("ana@clinica"), null, "login email: no domain dot");
 eq(loginEmail("ana @clinica.mx"), null, "login email: space inside");
 eq(loginEmail(null), null, "login email: missing");
 eq(loginEmail(`${"a".repeat(250)}@x.mx`), null, "login email: too long");
+eq(loginEmail("*@clinicabosques.mx"), null, "login email: '*' refused (PostgREST reads it as a wildcard)");
+eq(loginEmail("*@*.*"), null, "login email: wildcard-only refused");
+eq(loginEmail("ana%@x.mx"), null, "login email: '%' refused");
+eq(loginEmail("ana.torres+bitacora@clinica-bosques.com.mx"), "ana.torres+bitacora@clinica-bosques.com.mx", "login email: dots, plus, hyphen, subdomains");
+eq(loginEmail("o'neil@x.mx"), "o'neil@x.mx", "login email: apostrophe");
 eq(escapeLike("ana_t%@x.mx"), "ana\\_t\\%@x.mx", "ilike: wildcards escaped ('ana_t@' must not match 'anaxt@')");
+eq(quietLinkError({ status: 429, code: "over_email_send_rate_limit" }), true, "link error: rate limit looks like 'sent' (doesn't reveal staff)");
+eq(quietLinkError({ status: 429 }), true, "link error: any 429");
+eq(quietLinkError({ code: "over_request_rate_limit" }), true, "link error: request rate limit");
+eq(quietLinkError({ status: 500, code: "unexpected_failure" }), false, "link error: a real failure is shown");
+eq(proxyRedirects({ method: "GET", path: "/pacientes", loggedIn: false }), true, "proxy: logged-out GET of a CRM page → /login");
+eq(proxyRedirects({ method: "HEAD", path: "/", loggedIn: false }), true, "proxy: HEAD too");
+eq(proxyRedirects({ method: "POST", path: "/pacientes", loggedIn: false }), false, "proxy: never redirects a POST (server actions check the login themselves)");
+eq(proxyRedirects({ method: "GET", path: "/pacientes", loggedIn: true }), false, "proxy: logged in");
+eq(proxyRedirects({ method: "GET", path: "/login", loggedIn: false }), false, "proxy: /login is public");
+eq(proxyRedirects({ method: "GET", path: "/auth/confirm", loggedIn: false }), false, "proxy: /auth/confirm is public");
+eq(proxyRedirects({ method: "GET", path: "/sin-acceso", loggedIn: false }), false, "proxy: /sin-acceso is public");
+eq(proxyRedirects({ method: "GET", path: "/loginx", loggedIn: false }), true, "proxy: a look-alike path is not public");
 eq(confirmTarget({ code: "abc" }), { kind: "code", code: "abc" }, "link: PKCE code");
 eq(confirmTarget({ token_hash: "h", type: "email" }), { kind: "token", tokenHash: "h", type: "email" }, "link: token_hash, type email");
 eq(confirmTarget({ token_hash: "h", type: "magiclink" }), { kind: "token", tokenHash: "h", type: "magiclink" }, "link: token_hash, type magiclink");

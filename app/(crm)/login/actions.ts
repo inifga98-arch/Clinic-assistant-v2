@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { db } from "@/lib/db/server";
-import { escapeLike, loginEmail } from "../_lib/login-logic";
+import { escapeLike, loginEmail, quietLinkError } from "../_lib/login-logic";
 import { crmClient } from "../_lib/supabase";
 
 export type LoginState =
@@ -48,6 +48,10 @@ export async function sendLoginLink(_prev: LoginState, formData: FormData): Prom
     return { status: "error", message: "Escribe tu correo completo, por ejemplo nombre@clinica.com.", email: typed.trim() };
   }
 
+  // Every answer takes at least this long, so response time doesn't tell staff emails (which
+  // wait for Supabase) from the others.
+  const done = sleep(MIN_ANSWER_MS);
+  let state: LoginState = { status: "sent", email };
   try {
     if (await isActiveStaff(email)) {
       const supabase = await crmClient();
@@ -57,12 +61,16 @@ export async function sendLoginLink(_prev: LoginState, formData: FormData): Prom
       });
       if (error) {
         console.error("CRM login: could not send the link", error.status, error.code);
-        return { status: "error", message: SEND_FAILED, email };
+        if (!quietLinkError(error)) state = { status: "error", message: SEND_FAILED, email };
       }
     }
   } catch (err) {
     console.error("CRM login:", err instanceof Error ? err.message : err);
-    return { status: "error", message: SEND_FAILED, email };
+    state = { status: "error", message: SEND_FAILED, email };
   }
-  return { status: "sent", email };
+  await done;
+  return state;
 }
+
+const MIN_ANSWER_MS = 1200;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

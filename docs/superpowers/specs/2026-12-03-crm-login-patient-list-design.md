@@ -43,7 +43,8 @@ page never reveals who works at the clinic.
 Bitácora · Clínica Bosques                    Marina Fyrigou · Cerrar sesión
 
 Pacientes
-[ Buscar por nombre…   ]  Terapeuta: [ Todos ▾ ]   ( Activos | Dados de baja )
+[ Buscar por nombre o teléfono ]  [ Tú (Marina Fyrigou Koulouri) ▾ ]  [ Buscar ]
+( Activos | Dados de baja )                                    2 pacientes
 
 Nombre             Teléfono            Correo         Terapeuta       Primera visita  Última visita
 Ana López          +52 55 0000 1001    —              Iñigo Fernández 12 nov 2026     28 nov 2026
@@ -66,24 +67,27 @@ Laura Méndez Ruiz  +52 55 0000 9102    —              T. Simulador    —    
 
 **Who opens it and what they need first** (Marina's calls, 3 Dec):
 - **A therapist** (often on a phone, between sessions) starts on *their own* patients: the
-  filter reads "Terapeuta: Tú" and one tap shows "Todos". With none assigned yet: "Aún no tienes
-  pacientes asignados." + "Ver todos los pacientes".
+  filter reads "Tú (name)" and one tap shows "Todo el equipo". Picking a therapist applies at once;
+  the search box and filter stay on screen (and keep keyboard focus) while only the results reload.
 - **A coordinator or admin** (at a desk) starts on all patients, including "Sin asignar".
-- Search also takes phone digits ("5512"), for when a patient calls the front desk.
+- Search also takes phone digits ("5512", "+52 55 1234"), for when a patient calls the front desk.
 - The phone is a tap-to-call link; the count of patients shown sits above the list.
 - Look: white, gray text, one teal accent; large tap targets.
+- Wording avoids gendered words ("Todo el equipo", "No hay pacientes que coincidan"), as the agents do.
 
 **Empty states**
 
 | When | Text |
 | --- | --- |
-| No patients in the clinic | "Aún no hay pacientes. Los terapeutas los registran desde WhatsApp con *Nuevo paciente*." |
-| Search or filter matches nothing | "Ningún paciente coincide con «…»." + "Quitar filtros" |
-| No discharged patients | "No hay pacientes dados de baja." |
-| A therapist with no assigned patients (default view) | "Aún no tienes pacientes asignados." + "Ver todos los pacientes" |
+| No patients in the clinic | "Aún no hay pacientes. Se registran desde WhatsApp con *Nuevo paciente*." |
+| Search matches nothing | "No hay pacientes que coincidan con «…»." + "Quitar filtros" |
+| A therapist filter matches nothing | "No hay pacientes con estos filtros." + "Quitar filtros" |
+| Todo el equipo, Activos: none active, some discharged | "No hay pacientes activos." + "Ver dados de baja" |
+| Todo el equipo, Dados de baja: none | "No hay pacientes dados de baja." |
+| A therapist's own view, nobody assigned | "Aún no tienes pacientes a tu cargo." (or "No tienes pacientes dados de baja.") + "Ver los de todo el equipo" |
 | Logged in, but the email has no active staff row | `/sin-acceso`: "Tu correo no tiene acceso a Bitácora. Pide a la clínica que te dé de alta." + "Cerrar sesión" |
 | The database can't be reached | "No pudimos cargar la página." + "Intentar de nuevo" |
-| Expired or reused link | back on `/login` with "El enlace ya no es válido. Pide uno nuevo." |
+| Expired, reused or other-browser link | back on `/login`: "El enlace ya no es válido: caducó, ya se usó o se abrió en otro navegador. Pide uno nuevo y ábrelo en este mismo navegador." |
 
 ## Approaches
 
@@ -111,6 +115,14 @@ Supabase's free plan sends only a few auth emails per hour for the whole project
 typing emails could block everyone's login; and it avoids creating Supabase Auth users for people
 who will never see anything. The alternative (send to anyone, RLS shows them nothing) is simpler
 but leaves both problems.
+- The typed email must match a strict character set: `ilike` treats `*` (PostgREST), `%` and `_`
+  as wildcards, so "*@clinica.mx" would otherwise pass the check.
+- A Supabase rate limit (e.g. the same person pressing twice within a minute) shows "sent": only
+  staff emails ever reach Supabase, so a different answer would reveal them. Every answer takes
+  at least 1.2 s for the same reason (staff emails wait for Supabase).
+- Not closed by code: anyone can call Supabase's public `/otp` endpoint directly and spend the
+  email quota. Sign-ups need a confirmed email (`mailer_autoconfirm` is off), so that gives no
+  access. A CAPTCHA or a custom email sender in the dashboard would close it (Iñigo).
 
 **Patient list: filter in code or in the database (picked: in code).** The page loads the clinic's
 patients once (RLS limits it to the clinic) and a pure function searches, filters and sorts.
@@ -158,7 +170,7 @@ before JavaScript loads. Values the code doesn't recognise are ignored (default 
 | `app/(crm)/login/page.tsx`, `login/actions.ts` | login form, send-link action | Marina |
 | `app/(crm)/auth/confirm/route.ts` | turns the link (either format) into the session cookie, then `/pacientes` | Marina |
 | `app/(crm)/sin-acceso/page.tsx` | logged in but not staff | Marina |
-| `app/(crm)/(staff)/pacientes/page.tsx` (+ small components, `loading.tsx`, `error.tsx`) | the list | Marina |
+| `app/(crm)/(staff)/pacientes/page.tsx` (+ small components; `error.tsx` one level up) | the list | Marina |
 | `app/(crm)/(staff)/layout.tsx` | header for logged-in pages: clinic, name, Cerrar sesión | Marina |
 | `app/(crm)/_lib/supabase.ts` | server Supabase client from the cookie (`server-only`) | Marina |
 | `app/(crm)/_lib/staff.ts` | `getStaff()`: login + staff row, cached per request (`server-only`) | Marina |
@@ -195,6 +207,11 @@ The shared files are a few lines each; the PR says so and asks Iñigo and Cherub
 - The link must be opened in the browser where it was requested (PKCE). The sent message says so.
 - Supabase's free plan sends a few auth emails per hour for the whole project.
 - No pagination below 1,000 patients.
+- A staff member's first email is Supabase's *Confirm signup* email (the login account is created
+  then), later ones the *Magic Link* email: a template change must cover both.
+- Mail scanners that open links before the person does can use up a one-time link (then: "El
+  enlace ya no es válido"). If it happens in the pilot, `/auth/confirm` can ask for a tap first.
+- Searching filters the 1,000 loaded rows, so above the cap some patients can't be found.
 
 ## Not in this PR
 

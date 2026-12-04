@@ -19,6 +19,19 @@ function Phone({ row }: { row: ListRow }) {
   );
 }
 
+/** An email that may wrap only after the "@" (never mid-word); a very long one scrolls the table. */
+function Email({ email }: { email: string }) {
+  const at = email.indexOf("@");
+  if (at < 0) return <>{email}</>;
+  return (
+    <>
+      {email.slice(0, at + 1)}
+      <wbr />
+      {email.slice(at + 1)}
+    </>
+  );
+}
+
 const Discharge = ({ row }: { row: ListRow }) => (
   <>
     <span className="whitespace-nowrap">{row.dischargedOn}</span>
@@ -31,7 +44,7 @@ export function PatientTable({ rows, discharged }: { rows: ListRow[]; discharged
   const th = "whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-neutral-500";
   const td = "px-3 py-3 align-top text-sm";
   return (
-    <div className="mt-4 hidden overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm md:block">
+    <div className="mt-2 hidden overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block">
       <table className="w-full">
         <thead className="border-b border-neutral-200 bg-neutral-50">
           <tr>
@@ -55,8 +68,8 @@ export function PatientTable({ rows, discharged }: { rows: ListRow[]; discharged
               <td className={td}>
                 <Phone row={r} />
               </td>
-              <td className={`${td} break-words text-neutral-700`}>
-                {r.email ?? <span className="text-neutral-400">—</span>}
+              <td className={`${td} text-neutral-700`}>
+                {r.email ? <Email email={r.email} /> : <span className="text-neutral-400">—</span>}
               </td>
               <td className={`${td} text-neutral-700`}>{r.therapist}</td>
               {!discharged && <td className={`${td} whitespace-nowrap text-neutral-700`}>{r.firstVisit}</td>}
@@ -77,7 +90,7 @@ export function PatientTable({ rows, discharged }: { rows: ListRow[]; discharged
 /** Below `md` (phones): one card per patient with what a therapist needs at a glance. */
 export function PatientCards({ rows, discharged }: { rows: ListRow[]; discharged: boolean }) {
   return (
-    <ul className="mt-4 space-y-2 md:hidden">
+    <ul className="mt-2 space-y-2 md:hidden">
       {rows.map((r) => (
         <li key={r.id} className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
           <p className="font-medium text-neutral-900">
@@ -105,7 +118,7 @@ export function PatientCards({ rows, discharged }: { rows: ListRow[]; discharged
             {r.email && (
               <>
                 <dt className="text-neutral-500">Correo</dt>
-                <dd className="break-all text-neutral-800">{r.email}</dd>
+                <dd className="min-w-0 text-neutral-800 [overflow-wrap:anywhere]">{r.email}</dd>
               </>
             )}
           </dl>

@@ -60,17 +60,29 @@ function isPhoneQuery(q: string): boolean {
   return /\d/.test(q) && /^[\d\s+\-().]+$/.test(q);
 }
 
+/** A Mexican number's ten national digits ("+5215512345678" → "5512345678"); other numbers whole. */
+function nationalDigits(phone: string): string {
+  const d = digits(phone);
+  const mx = /^521?(\d{10})$/.exec(d);
+  return mx ? mx[1] : d;
+}
+
 /**
  * Every word of the query is in the name (accents and case ignored). A query that looks like a
- * phone matches the phone's digits; ten or more digits compare the last ten, so "+52 55 1234
- * 5678" finds a number stored with WhatsApp's 1 (+521…).
+ * phone matches the phone's digits. Typed with "+52" (or "+521", "+52 1"), it compares national
+ * digits, so "+52 55 1234" finds a number stored with WhatsApp's 1 (+521…); ten or more digits
+ * compare the last ten.
  */
 export function matches(p: Pick<ListPatient, "full_name" | "phone">, q: string): boolean {
   const query = q.trim();
   if (!query) return true;
   if (isPhoneQuery(query)) {
     if (!p.phone) return false;
-    const d = digits(query);
+    let d = digits(query);
+    if (query.startsWith("+52")) {
+      d = d.replace(/^521?/, "");
+      return nationalDigits(p.phone).includes(d);
+    }
     return digits(p.phone).includes(d.length >= 10 ? d.slice(-10) : d);
   }
   const name = normalize(p.full_name);
@@ -160,6 +172,7 @@ export type EmptyState =
   | { kind: "clinic" }
   | { kind: "mine"; discharged: boolean; allHref: string }
   | { kind: "discharged" }
+  | { kind: "no-active"; dischargedHref: string }
   | { kind: "match"; q: string; clearHref: string };
 
 export type ListView = {
@@ -238,17 +251,6 @@ export function buildListView(input: {
     .filter((p) => matches(p, params.q))
     .sort(compareRows);
 
-  const therapists = staff
-    .filter((s) => s.active && s.role === "therapist" && s.id !== viewer.id)
-    .sort((a, b) => byName(a.full_name, b.full_name));
-  const me = staff.find((s) => s.id === viewer.id && s.role === "therapist");
-  const therapistOptions: TherapistOption[] = [
-    { value: URL_ALL, label: "Todos los terapeutas", selected: params.therapist === ALL },
-    ...(me ? [{ value: me.id, label: `Tú (${me.full_name})`, selected: params.therapist === me.id }] : []),
-    ...therapists.map((s) => ({ value: s.id, label: s.full_name, selected: params.therapist === s.id })),
-    { value: URL_NONE, label: "Sin asignar", selected: params.therapist === NONE },
-  ];
-
   let empty: EmptyState | null = null;
   if (visible.length === 0) empty = { kind: "clinic" };
   else if (shown.length === 0) {
@@ -256,20 +258,42 @@ export function buildListView(input: {
     if (params.q) empty = { kind: "match", q: params.q, clearHref };
     else if (params.therapist === viewer.id) {
       empty = { kind: "mine", discharged: params.discharged, allHref: clearHref };
-    } else if (params.discharged && params.therapist === ALL) empty = { kind: "discharged" };
-    else empty = { kind: "match", q: "", clearHref };
+    } else if (params.therapist === ALL) {
+      empty = params.discharged
+        ? { kind: "discharged" }
+        : { kind: "no-active", dischargedHref: listHref({ q: "", therapist: ALL, discharged: true }, viewer) };
+    } else empty = { kind: "match", q: "", clearHref };
   }
 
   return {
     rows: shown.map((p) => toRow(p, staffById)),
     count: shown.length,
     params,
-    therapistOptions,
-    tabs: {
-      active: { href: listHref({ ...params, discharged: false }, viewer), current: !params.discharged },
-      discharged: { href: listHref({ ...params, discharged: true }, viewer), current: params.discharged },
-    },
+    therapistOptions: therapistOptions(staff, viewer, params),
+    tabs: statusTabs(params, viewer),
     empty,
     truncated: input.truncated,
+  };
+}
+
+/** The therapist filter: everyone, "Tú" first for a therapist, active therapists, unassigned. */
+export function therapistOptions(staff: ListStaff[], viewer: Viewer, params: ListParams): TherapistOption[] {
+  const therapists = staff
+    .filter((s) => s.active && s.role === "therapist" && s.id !== viewer.id)
+    .sort((a, b) => byName(a.full_name, b.full_name));
+  const me = staff.find((s) => s.id === viewer.id && s.role === "therapist");
+  return [
+    { value: URL_ALL, label: "Todo el equipo", selected: params.therapist === ALL },
+    ...(me ? [{ value: me.id, label: `Tú (${me.full_name})`, selected: params.therapist === me.id }] : []),
+    ...therapists.map((s) => ({ value: s.id, label: s.full_name, selected: params.therapist === s.id })),
+    { value: URL_NONE, label: "Sin asignar", selected: params.therapist === NONE },
+  ];
+}
+
+/** Activos / Dados de baja, each keeping the search and the therapist filter. */
+export function statusTabs(params: ListParams, viewer: Viewer): ListView["tabs"] {
+  return {
+    active: { href: listHref({ ...params, discharged: false }, viewer), current: !params.discharged },
+    discharged: { href: listHref({ ...params, discharged: true }, viewer), current: params.discharged },
   };
 }

@@ -79,13 +79,13 @@ that only refreshes the cookie and redirects logged-out visitors.
 - [ ] `scripts/login-link.ts` (+ `npm run login-link -- <email>`): staff only, prints a
   `http://localhost:3000/auth/confirm?token_hash=…` link without sending an email.
 
-### Task 4: list page — `(staff)/layout.tsx`, `(staff)/pacientes/page.tsx`, components, `loading.tsx`, `error.tsx`
+### Task 4: list page — `(staff)/layout.tsx`, `(staff)/pacientes/page.tsx`, components, `error.tsx`
 
 - [ ] Header: Bitácora · clinic, the viewer's name, "Cerrar sesión" (server action).
 - [ ] Page: `getStaff()`, load up to 1,000 patients through RLS, `buildListView`, render: search
   (GET form), therapist select (submits on change, button without JS), Activos / Dados de baja
   tabs, count, table from `md`, cards below, empty states, 1,000-row notice.
-- [ ] `loading.tsx` skeleton; `error.tsx` in Spanish with "Intentar de nuevo".
+- [ ] Results load inside a Suspense boundary (skeleton) so the form keeps focus; `error.tsx` in Spanish with "Intentar de nuevo".
 - [ ] `app/page.tsx` → `redirect("/pacientes")`; `app/(crm)/README.md` updated.
 
 ### Task 5: verify

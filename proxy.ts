@@ -3,11 +3,9 @@
 // optimistic only: every page and action checks the login again with getStaff()
 // (app/(crm)/_lib/staff.ts). Design: docs/superpowers/specs/2026-12-03-crm-login-patient-list-design.md.
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
-
-const PUBLIC_PATHS = ["/login", "/auth", "/sin-acceso"];
-
-const isPublic = (path: string) => PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+import { proxyRedirects } from "./app/(crm)/_lib/login-logic";
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -28,15 +26,17 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  let loggedIn = false;
+  let loggedIn: boolean;
   try {
-    const { data } = await supabase.auth.getClaims();
+    const { data, error } = await supabase.auth.getClaims();
+    // Supabase unreachable: don't log anyone out over a network blip; the page's own check decides.
+    if (error && isAuthRetryableFetchError(error)) return response;
     loggedIn = Boolean(data?.claims);
   } catch {
-    return response; // Supabase unreachable: the page's own check decides.
+    return response;
   }
 
-  if (!loggedIn && !isPublic(request.nextUrl.pathname)) {
+  if (proxyRedirects({ method: request.method, path: request.nextUrl.pathname, loggedIn })) {
     const to = request.nextUrl.clone();
     to.pathname = "/login";
     to.search = "";
