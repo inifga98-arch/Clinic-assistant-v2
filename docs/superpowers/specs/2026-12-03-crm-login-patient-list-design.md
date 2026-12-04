@@ -1,7 +1,14 @@
 # CRM: login and patient list (design)
 
-Marina, 3 Dec 2026. PRD: C-1 (login), C-2 (patient list), part of C-11 (mobile). Draft for the
-team to check; nothing built yet. Order from `docs/team-guide.md` ("Marina: CRM order").
+Marina, 3 Dec 2026. PRD: C-1 (login), C-2 (patient list), part of C-11 (mobile). Nothing built
+yet.
+
+**Order.** The most recent direction is `docs/handoff/marina.md` §7 (29 Nov): start with the
+clinic onboarding screens (Equipo, Importar pacientes, Pendientes), ahead of the older order in
+`docs/team-guide.md` (23 Nov: patient page and PDF right after the list). Those screens need this
+PR first: they are for logged-in admins only (C-1), and Pendientes is the patient list (C-2) with
+a filter (`docs/superpowers/specs/2026-11-29-clinic-onboarding-design.md` §3). So: this PR, then
+Equipo, Importar pacientes and Pendientes, then the patient page (C-3, C-4) and PDF (C-7).
 
 ## Why
 
@@ -55,7 +62,16 @@ Laura Méndez Ruiz  +52 55 0000 9102    —              T. Simulador    —    
 - "Dados de baja" adds the discharge date and reason (`discharged_at`, `discharge_reason`).
 - Phone width: one card per patient (name, diagnosis or motivo, therapist, last visit, phone)
   instead of the table.
-- Rows are not links yet: the patient page (C-3, C-4) is the next PR.
+- Rows are not links yet: the patient page (C-3, C-4) comes after the onboarding screens.
+
+**Who opens it and what they need first** (Marina's calls, 3 Dec):
+- **A therapist** (often on a phone, between sessions) starts on *their own* patients: the
+  filter reads "Terapeuta: Tú" and one tap shows "Todos". With none assigned yet: "Aún no tienes
+  pacientes asignados." + "Ver todos los pacientes".
+- **A coordinator or admin** (at a desk) starts on all patients, including "Sin asignar".
+- Search also takes phone digits ("5512"), for when a patient calls the front desk.
+- The phone is a tap-to-call link; the count of patients shown sits above the list.
+- Look: white, gray text, one teal accent; large tap targets.
 
 **Empty states**
 
@@ -64,7 +80,9 @@ Laura Méndez Ruiz  +52 55 0000 9102    —              T. Simulador    —    
 | No patients in the clinic | "Aún no hay pacientes. Los terapeutas los registran desde WhatsApp con *Nuevo paciente*." |
 | Search or filter matches nothing | "Ningún paciente coincide con «…»." + "Quitar filtros" |
 | No discharged patients | "No hay pacientes dados de baja." |
-| Logged in, but the email has no active staff row | "Tu correo no tiene acceso a Bitácora. Pide a la clínica que te dé de alta." + "Cerrar sesión" |
+| A therapist with no assigned patients (default view) | "Aún no tienes pacientes asignados." + "Ver todos los pacientes" |
+| Logged in, but the email has no active staff row | `/sin-acceso`: "Tu correo no tiene acceso a Bitácora. Pide a la clínica que te dé de alta." + "Cerrar sesión" |
+| The database can't be reached | "No pudimos cargar la página." + "Intentar de nuevo" |
 | Expired or reused link | back on `/login` with "El enlace ya no es válido. Pide uno nuevo." |
 
 ## Approaches
@@ -77,6 +95,14 @@ Laura Méndez Ruiz  +52 55 0000 9102    —              T. Simulador    —    
 2. Email and password. More to build (reset, rules), and the PRD asks for a magic link.
 3. A code by WhatsApp. Coordinators have no WhatsApp in Bitácora (migration 0005), so it can't be
    the only way in.
+
+**Which link format.** Supabase's default email sends a PKCE link: it only works in the browser
+that asked for it, which fails when a phone's mail app opens links in its own browser. The
+`token_hash` format works in any browser but needs the email template changed in the Supabase
+dashboard. `/auth/confirm` accepts both, so login works today and gets better once the template
+is changed (`{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`; ask Iñigo).
+For local testing without emails, `npm run login-link -- <email>` prints a `token_hash` link for
+an active staff email (service role, laptop only, nothing sent).
 
 **Who gets a link (picked: check first).** Before asking Supabase to send the email, server code
 checks that the email belongs to an active staff row (service-role read of `therapists`, one
@@ -130,17 +156,19 @@ before JavaScript loads. Values the code doesn't recognise are ignored (default 
 | File | What | Owner |
 | --- | --- | --- |
 | `app/(crm)/login/page.tsx`, `login/actions.ts` | login form, send-link action | Marina |
-| `app/(crm)/auth/callback/route.ts` | exchanges the link's code for the session cookie, then `/pacientes` | Marina |
-| `app/(crm)/pacientes/page.tsx` (+ small components) | the list | Marina |
-| `app/(crm)/layout.tsx` | header: clinic, name, Cerrar sesión | Marina |
+| `app/(crm)/auth/confirm/route.ts` | turns the link (either format) into the session cookie, then `/pacientes` | Marina |
+| `app/(crm)/sin-acceso/page.tsx` | logged in but not staff | Marina |
+| `app/(crm)/(staff)/pacientes/page.tsx` (+ small components, `loading.tsx`, `error.tsx`) | the list | Marina |
+| `app/(crm)/(staff)/layout.tsx` | header for logged-in pages: clinic, name, Cerrar sesión | Marina |
 | `app/(crm)/_lib/supabase.ts` | server Supabase client from the cookie (`server-only`) | Marina |
 | `app/(crm)/_lib/staff.ts` | `getStaff()`: login + staff row, cached per request (`server-only`) | Marina |
 | `app/(crm)/_lib/patient-list.ts` | pure: parse the address, search, filter, sort, practice rule, date format | Marina |
 | `scripts/check-crm.mts` | checks for `patient-list.ts` | Marina |
+| `scripts/login-link.ts` | local login link without an email (staff emails only) | Marina |
 | `app/(crm)/README.md` | coordinators answer the "reception staff" question (0005) | Marina |
 | `proxy.ts` (root) | refresh the cookie; skip `/api/*` (webhook, cron) and static files | **shared** |
 | `app/page.tsx` | `/` sends to `/pacientes` | **shared** |
-| `package.json` | add `check-crm.mts` to `npm run check` | **shared** |
+| `package.json` | add `check-crm.mts` to `npm run check`; `login-link` script | **shared** |
 
 The shared files are a few lines each; the PR says so and asks Iñigo and Cherub to look.
 `proxy.ts` must never touch `/api/whatsapp` or `/api/cron/*`.
@@ -177,9 +205,11 @@ emails in `supabase/seed.sql` (Person 1's file).
 Idea for later, from the pilot rehearsal: a ⚠️ mark on patients with a recent red flag. Not in the
 PRD; would fit the Pendientes screen.
 
-## For the team to check
+## Decisions noted for the PR
 
-- **Order:** login and list before the onboarding screens (`docs/handoff/marina.md` §7 says start
-  with onboarding; the onboarding design builds Pendientes on top of this list). Iñigo.
-- **The email check before sending a link** uses the service-role key in one server action.
-- **Spanish addresses** (`/login`, `/pacientes`): no doc decides; picked because users see them.
+- **Order:** the handoff's (the most recent direction), see the top.
+- **The email check before sending a link** uses the service-role key once, in the login server
+  action: server only, never in a page or a client component, it answers yes or no and nothing
+  reaches the browser. The PR says so for Iñigo to see.
+- **Page addresses in Spanish** (`/login`, `/pacientes`, `?terapeuta=`, `?estado=baja`): staff see
+  them in the browser's address bar.
