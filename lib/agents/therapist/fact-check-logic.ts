@@ -13,11 +13,17 @@ export function evidenceFor(sources: string[], entries: RecordEntry[]): string {
     .join("\n");
 }
 
-/** The model's verdicts as one boolean per statement; a missing or out-of-range one is false. */
-export function verdictList(check: FactCheck, count: number): boolean[] {
-  const out = Array.from({ length: count }, () => false);
-  for (const v of check.verdicts) if (Number.isInteger(v.index) && v.index >= 0 && v.index < count) out[v.index] = v.supported;
-  return out;
+/**
+ * The model's verdicts as one boolean per statement, or null when the reply doesn't cover each
+ * statement exactly once (an incomplete reply is a failed check, not "unsupported").
+ */
+export function verdictList(check: FactCheck, count: number): boolean[] | null {
+  const out: (boolean | undefined)[] = Array.from({ length: count }, () => undefined);
+  for (const v of check.verdicts) {
+    if (!Number.isInteger(v.index) || v.index < 0 || v.index >= count || out[v.index] !== undefined) return null;
+    out[v.index] = v.supported;
+  }
+  return out.every((v) => v !== undefined) ? (out as boolean[]) : null;
 }
 
 /**
@@ -38,4 +44,14 @@ export function keepConfirmedSections<T>(sections: T[][], verdicts: boolean[] | 
     at += items.length;
     return kept;
   });
+}
+
+/** The webhook has 60 s from when the message arrived; the check must end by ~52 s (room to send). */
+const CHECK_DEADLINE_MS = 52_000;
+const MIN_CHECK_MS = 3_000;
+
+/** The check's timeout: at most `max`, at most what is left before the deadline; null to skip it. */
+export function checkTimeout(receivedAt: Date, max: number, now = Date.now()): number | null {
+  const left = CHECK_DEADLINE_MS - (now - receivedAt.getTime());
+  return left < MIN_CHECK_MS ? null : Math.min(max, left);
 }

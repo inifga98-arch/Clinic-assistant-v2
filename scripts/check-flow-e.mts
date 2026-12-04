@@ -246,6 +246,12 @@ eq(groundedSuggestions([{ focus: "No aumentar carga hasta revisar la alerta", fa
 // Fact-check PR: a negation in another tense of the same verb is still the record's negation.
 eq(groundedLine("Al correr 10 min presentó dolor 8/10 y no pudo apoyar", "1. correr 10 min, dolor 8/10. La rodilla se inflamó y no puede apoyar."), "Al correr 10 min presentó dolor 8/10 y no pudo apoyar", "negation: another tense of the same verb is kept");
 
+// Review: the stem match must not let a different verb through.
+eq(groundedLine("No realizó los ejercicios", "1. No refiere dolor."), null, "negation: a different verb is dropped (realizó / refiere)");
+eq(groundedLine("No mejoró con hielo", "1. No me duele."), null, "negation: 'mejoró' is not 'me'");
+eq(groundedLine("Sin cambios en la fuerza", "1. Sin carga."), null, "negation: 'cambios' is not 'carga'");
+eq(groundedLine("No hizo la sentadilla", "1. No hace la sentadilla."), "No hizo la sentadilla", "negation: irregular verbs (hizo / hace)");
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

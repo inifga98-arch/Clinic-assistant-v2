@@ -8,7 +8,7 @@ import { sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ASK_OPTIONS, ASK_PROMPT, askIntro, formatAnswer, groundedStatements, groundedSuggestion, isSmallTalk } from "./ask-format";
 import { startBajaFor } from "./baja";
 import { wantsBaja } from "./baja-format";
-import { evidenceFor, keepConfirmed } from "./fact-check-logic";
+import { checkTimeout, evidenceFor, keepConfirmed } from "./fact-check-logic";
 import { getPatient } from "./patient-store";
 import { shortDate } from "./prep-format";
 import { buildRecord, recordText } from "./record-format";
@@ -82,9 +82,9 @@ export async function handleAsk(ctx: TherapistContext): Promise<AgentResult> {
     const raw = await answerFromRecord(record, current.history, question, shortDate(data.today));
     const guarded = groundedStatements(raw.statements, entries);
     // Fact check: the cited entries must say each statement (a side, a body part, a cause…).
-    const verdicts = await confirmStatements(guarded.map((s) => ({ statement: s.text, evidence: evidenceFor(s.sources, entries) })));
+    const timeout = checkTimeout(message.receivedAt, 10_000); // inside the 60 s webhook
+    const verdicts = timeout ? await confirmStatements(guarded.map((s) => ({ statement: s.text, evidence: evidenceFor(s.sources, entries) })), timeout) : null;
     const statements = keepConfirmed(guarded, verdicts);
-    if (statements.length < guarded.length) console.warn("[ask] fact check dropped", patient.id, guarded.length - statements.length);
     // The opinion may propose new loads, but a date or measure it quotes must be in the record.
     const suggestion = groundedSuggestion(raw.suggestion, record);
     if (statements.length < raw.statements.length || (raw.suggestion && !suggestion)) {
