@@ -9,10 +9,10 @@ import {
 } from "../lib/agents/patient/notify-logic.ts";
 import {
   activityBlock, applyActivityCorrection, effectivePain, looksLikeTreatmentQuestion, planBlock, planOneLine, reportsPastActivity,
-  groundMinutes, voiceEchoText, voiceMenuText, MENU, NEXT_AFTER_ACTIVITY,
+  cleanExtraction, groundMinutes, voiceEchoText, voiceMenuText, MENU, NEXT_AFTER_ACTIVITY,
 } from "../lib/agents/patient/patient-format.ts";
 import { detectRedFlags } from "../lib/agents/patient/signals.ts";
-import { activityNameIn, mentionsOnset, minutesSaid } from "../lib/agents/patient/parse.ts";
+import { activityAnswer, activityNameIn, mentionsOnset, minutesSaid, parseOnset } from "../lib/agents/patient/parse.ts";
 import { formatOptions } from "../lib/whatsapp/options.ts";
 import { ACTIVITY_PROMPT, type ActivityFields } from "../lib/agents/patient/activity-schema.ts";
 import { DETAIL_QUESTIONS } from "../lib/agents/patient/details-logic.ts";
@@ -143,6 +143,18 @@ eq(activityNameIn("corrí 25 minutos y me dolió"), "Correr", "fallback: corrí 
 eq(activityNameIn("fui al gym"), "Gimnasio", "fallback: gym");
 eq(activityNameIn("me siento bien"), null, "fallback: no activity");
 
+// The answer to "¿Qué actividad hiciste?" is a name only when it names an activity.
+eq(activityAnswer("1"), null, "a bare number is not an activity name");
+eq(activityAnswer("sí"), null, "a reply with no activity word is not a name");
+eq(activityAnswer("corrí"), "Correr", "corrí -> Correr");
+eq(activityAnswer("fui a nadar un rato"), "Nadar", "activity inside a sentence");
+
+// Answers to "¿En qué minuto empezó el dolor?"
+eq(parseOnset("a los 10"), 10, "a los 10");
+eq(parseOnset("como a los 15 min"), 15, "a los 15 min");
+eq(parseOnset("a los veinte"), 20, "a los veinte");
+eq(parseOnset("al final"), null, "words without a minute: null");
+
 // ---------------------------------------------------------------- W7 questions
 for (const [text, q] of [
   ["¿Puedo correr mañana?", true],
@@ -198,6 +210,12 @@ eq(groundMinutes({ ...run, onset_min: 0 }, "me dolió desde el principio").onset
 eq(groundMinutes({ ...run, onset_min: 0 }, "corrí 25 min y me dolió").onset_min, null, "0 needs 'desde el inicio'");
 eq(groundMinutes({ ...run, duration_min: 90 }, "caminé hora y media").duration_min, 90, "hora y media keeps 90");
 eq(ACTIVITY_PROMPT.includes("casi al final"), true, "prompt names the no-number onset case");
+// Simulator run 6 Dec: the model returned the string "null", saved as "Actividad: null".
+const stringy = { ...run, activity: "null", pain_location: " ", pain_duration: "None", comment: "N/A" };
+const cleaned = cleanExtraction(stringy, "corrí 25 min, a los 20 me dolió, como un 5");
+eq([cleaned.activity, cleaned.pain_location, cleaned.pain_duration, cleaned.comment], [null, null, null, null], "\"null\", blank, None, N/A strings are empty");
+eq(cleanExtraction(run, "corrí 25 min, a los 20 me dolió la rodilla, como un 5"), run, "real values untouched");
+eq(cleanExtraction({ ...run, onset_min: 7 }, "corrí 25 min").onset_min, null, "cleanExtraction also grounds minutes");
 // When the patient said when it started in words, don't ask for the minute again.
 eq(mentionsOnset("ya casi al final me empezó a doler"), true, "onset in words: not asked again");
 eq(mentionsOnset("a la mitad me dolió"), true, "a la mitad");

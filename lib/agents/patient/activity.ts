@@ -8,10 +8,10 @@ import type { AgentResult, ConversationState, PatientContext } from "@/lib/agent
 import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ACTIVITY_PROMPT, ActivityExtraction, type ActivityFields } from "./activity-schema";
 import { nextStepState } from "./checkin";
-import { activityNameIn, mentionsOnset, parseDuration, parseOnset, parsePainReply, parseYesNo } from "./parse";
+import { activityAnswer, activityNameIn, mentionsOnset, parseDuration, parseOnset, parsePainReply, parseYesNo } from "./parse";
 import {
   ACTIVITY_PROMPT_TEXT, CONFIRM_ACTIVITY, FIX_PROMPT, NEXT_AFTER_ACTIVITY, activityBlock, applyActivityCorrection,
-  effectivePain, groundMinutes, savedActivityText, voiceEchoText,
+  cleanExtraction, effectivePain, savedActivityText, voiceEchoText,
 } from "./patient-format";
 import { handleRedFlag } from "./safety";
 import { detectRedFlags, normalize, painScoreIn } from "./signals";
@@ -90,7 +90,7 @@ export async function handleActivity(ctx: PatientContext, opts: { voice?: boolea
 
   const field = step.replace(/^awaiting_/, "") as Field;
   const fields = { ...context.fields };
-  if (field === "activity") fields.activity = answer ? capitalize(answer.slice(0, 60)) : null;
+  if (field === "activity") fields.activity = activityAnswer(answer);
   if (field === "duration_min") fields.duration_min = parseDuration(answer);
   if (field === "pain_nprs") {
     const { pain, comment } = parsePainReply(answer);
@@ -168,7 +168,7 @@ async function save(patient: Patient, phone: string, { fields, texts }: Activity
     await handleRedFlag(patient, phone, `${activity}: ${allText}`, flags, { pain, record: false });
     return { nextState: null };
   }
-  const shown = { ...fields, activity, pain_nprs: pain };
+  const shown = { ...fields, pain_nprs: pain }; // no name: the card says "sin nombre", not "Actividad: Actividad"
   await sendOptions(phone, savedActivityText(shown, pain === null || pain <= 3), NEXT_AFTER_ACTIVITY);
   return { nextState: nextStepState("activity") };
 }
@@ -198,7 +198,7 @@ async function extract(text: string): Promise<ActivityFields> {
       response_format: zodResponseFormat(ActivityExtraction, "activity_log"),
     });
     const parsed = completion.choices[0]?.message.parsed;
-    if (parsed) return groundMinutes(parsed, text);
+    if (parsed) return cleanExtraction(parsed, text);
     console.error("[activity] model returned no parsed output");
   } catch (err) {
     console.error("[activity] extraction failed, using rules", err);
@@ -218,8 +218,4 @@ function emptyFields(): ActivityFields {
     pain_duration: null,
     comment: null,
   };
-}
-
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }

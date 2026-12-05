@@ -104,6 +104,27 @@ export function voiceMenuText(firstName: string, transcript: string): string {
   return `${heardLine(transcript)}\n\n${firstName}, ¿qué quieres registrar?`;
 }
 
+const EMPTY_WORDS = new Set(["", "null", "none", "n/a", "na", "ninguno", "ninguna", "no especificado", "no mencionado"]);
+
+/** A model string that means "nothing" ("null", "None", "N/A", blank) is null. */
+function realText(s: string | null): string | null {
+  return s === null || EMPTY_WORDS.has(s.trim().toLowerCase()) ? null : s;
+}
+
+/** Everything the model returned, made safe: no "null" strings, no guessed minutes. */
+export function cleanExtraction(f: ActivityFields, text: string): ActivityFields {
+  return groundMinutes(
+    {
+      ...f,
+      activity: realText(f.activity),
+      pain_location: realText(f.pain_location),
+      pain_duration: realText(f.pain_duration),
+      comment: realText(f.comment),
+    },
+    text,
+  );
+}
+
 /**
  * Never guess numbers (CLAUDE.md): drop any minute the model returned that the patient did
  * not say ("ya casi al final" is not "minuto 20"). The flow then asks for it instead.

@@ -144,6 +144,15 @@ export function activityNameIn(text: string): string | null {
   return ACTIVITY_NAMES.find(([re]) => re.test(t))?.[1] ?? null;
 }
 
+/**
+ * The answer to "¿Qué actividad hiciste?": a name only when it names an activity we know.
+ * "1", "sí" or anything else is not saved as the name (the log falls back to "Actividad" and
+ * the patient's words stay in the note).
+ */
+export function activityAnswer(text: string): string | null {
+  return activityNameIn(text);
+}
+
 const WORD_MINUTES: Array<[RegExp, number]> = [
   [/\bhora y media\b/, 90],
   [/\bhora y cuarto\b/, 75],
@@ -175,6 +184,10 @@ export function parseOnset(text: string): number | null {
   if (/\b(desde el (inicio|principio|comienzo)|al empezar|desde que empece|de inmediato)\b/.test(t)) return 0;
   const m = /\bminuto (\d{1,3})\b/.exec(t);
   if (m) return Number(m[1]);
+  // "a los 10", "a los veinte": the number right after "a los".
+  const los = /\ba los (.+)$/.exec(t);
+  const first = los ? numbersIn(los[1].split(" "))[0] : undefined;
+  if (first && first.last === 0) return first.value;
   return parseDuration(text);
 }
 
