@@ -4,13 +4,15 @@ import type { Patient } from "@/lib/db/types";
 import type { AgentResult, ConversationState, PatientContext } from "@/lib/agents/types";
 import { saveState } from "@/lib/router/state";
 import { matchOption, sendOptions, sendTemplate, sendText, type Option } from "@/lib/whatsapp/send";
+import { maybeStartDetails } from "./details";
 import { formatTime, parseTime, parseYesNo } from "./parse";
 
 // P-1 welcome + consent. Owner: Person 3.
 // A patient must accept the privacy notice before anything is logged for them. Then they
-// choose whether to get reminders, and at what time.
+// choose whether to get reminders, and at what time, and then (once) complete their own
+// details (details.ts).
 //
-//   awaiting_consent -> awaiting_opt_in -> awaiting_time -> done
+//   awaiting_consent -> awaiting_opt_in -> awaiting_time -> details flow -> done
 //
 // Replies are understood without saved state too (the welcome template may be answered
 // hours later, after the 30-minute state has expired).
@@ -18,17 +20,17 @@ import { formatTime, parseTime, parseYesNo } from "./parse";
 const FLOW = "welcome";
 
 const CONSENT: Option[] = [
-  { id: "consent_yes", title: "Acepto" },
-  { id: "consent_no", title: "No acepto" },
+  { id: "consent_yes", title: "Acepto", icon: "✅" },
+  { id: "consent_no", title: "No acepto", icon: "❌" },
 ];
 const OPT_IN: Option[] = [
-  { id: "optin_yes", title: "Sí, recuérdame" },
-  { id: "optin_no", title: "No, gracias" },
+  { id: "optin_yes", title: "Sí, recuérdame", icon: "✅" },
+  { id: "optin_no", title: "No, gracias", icon: "❌" },
 ];
 const TIMES: Option[] = [
-  { id: "08:00", title: "Mañana (8:00 am)" },
-  { id: "14:00", title: "Tarde (2:00 pm)" },
-  { id: "19:00", title: "Noche (7:00 pm)" },
+  { id: "08:00", title: "Mañana (8:00 am)", icon: "⏰" },
+  { id: "14:00", title: "Tarde (2:00 pm)", icon: "⏰" },
+  { id: "19:00", title: "Noche (7:00 pm)", icon: "⏰" },
 ];
 
 const state = (step: string): ConversationState => ({ flow: FLOW, step, context: {} });
@@ -69,6 +71,35 @@ export async function startWelcome(patient: Patient): Promise<void> {
   if (template) await sendTemplate(patient.phone, template, { "1": firstName, "2": clinic });
   else await sendOptions(patient.phone, welcomeText(firstName, clinic), CONSENT);
   await saveState(patient.phone, "patient", state("awaiting_consent"));
+}
+
+export type WelcomeTemplateResult =
+  | "sent"
+  | "no_template" // TWILIO_TEMPLATE_WELCOME is not set (or not approved yet)
+  | "no_phone"
+  | "already_consented"
+  | "discharged"
+  | "not_found";
+
+/**
+ * For the CRM (patients a coordinator imported; clinic-onboarding spec): send the approved
+ * welcome template and wait for the patient's reply in the welcome flow. Only ever the
+ * template, never free text, because an imported patient has never written to us.
+ * Never throws for an expected case; Twilio errors propagate so the CRM can show them.
+ */
+export async function sendWelcomeTemplate(patientId: string): Promise<WelcomeTemplateResult> {
+  const { data: patient, error } = await db().from("patients").select("*").eq("id", patientId).maybeSingle<Patient>();
+  if (error) throw new Error(`sendWelcomeTemplate: could not load patient ${patientId}: ${error.message}`);
+  if (!patient) return "not_found";
+  if (patient.status === "discharged") return "discharged";
+  if (patient.consent_at) return "already_consented";
+  if (!patient.phone) return "no_phone";
+  const template = process.env.TWILIO_TEMPLATE_WELCOME;
+  if (!template) return "no_template";
+  const firstName = patient.full_name.split(" ")[0];
+  await sendTemplate(patient.phone, template, { "1": firstName, "2": await clinicName(patient) });
+  await saveState(patient.phone, "patient", state("awaiting_consent"));
+  return "sent";
 }
 
 /** True when this message belongs to the welcome flow and should go to handleWelcome. */
@@ -117,7 +148,7 @@ export async function handleWelcome(ctx: PatientContext): Promise<AgentResult> {
         message.phone,
         "Listo, sin recordatorios. Escríbeme cuando hagas tus ejercicios o una actividad y lo anoto.",
       );
-      return { nextState: null };
+      return (await maybeStartDetails(patient.id, message.phone)) ?? { nextState: null };
     }
     await sendOptions(message.phone, "¿Quieres un recordatorio diario de tus ejercicios?", OPT_IN);
     return { nextState: state("awaiting_opt_in") };
@@ -135,7 +166,7 @@ export async function handleWelcome(ctx: PatientContext): Promise<AgentResult> {
       `Perfecto, te escribiré a las ${formatTime(time)} los días que tengas ejercicios. ` +
         "Si algún día quieres dejar de recibirlos, escribe *parar*.",
     );
-    return { nextState: null };
+    return (await maybeStartDetails(patient.id, message.phone)) ?? { nextState: null };
   }
 
   // Unknown step (e.g. an old state shape): start over.

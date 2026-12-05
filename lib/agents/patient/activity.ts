@@ -5,9 +5,14 @@ import { db } from "@/lib/db/server";
 import { optionalEnv } from "@/lib/env";
 import type { Patient } from "@/lib/db/types";
 import type { AgentResult, ConversationState, PatientContext } from "@/lib/agents/types";
-import { sendText } from "@/lib/whatsapp/send";
+import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ACTIVITY_PROMPT, ActivityExtraction, type ActivityFields } from "./activity-schema";
-import { parseDuration, parseOnset, parsePainReply } from "./parse";
+import { nextStepState } from "./checkin";
+import { activityNameIn, parseDuration, parseOnset, parsePainReply, parseYesNo } from "./parse";
+import {
+  ACTIVITY_PROMPT_TEXT, CONFIRM_ACTIVITY, FIX_PROMPT, NEXT_AFTER_ACTIVITY, activityBlock, applyActivityCorrection,
+  effectivePain, savedActivityText, voiceEchoText,
+} from "./patient-format";
 import { handleRedFlag } from "./safety";
 import { detectRedFlags, normalize, painScoreIn } from "./signals";
 
@@ -15,6 +20,9 @@ import { detectRedFlags, normalize, painScoreIn } from "./signals";
 // "Fui a correr y me dolió la rodilla a los 20 min" -> the model extracts the fields, then we
 // ask only for what is missing, one question at a time, at most MAX_QUESTIONS, and save.
 // Follow-up answers are parsed with plain rules (no second model call).
+// A log that came (even partly) from a voice note is shown back before saving
+// ("🎙️ Esto entendí") with ✅ Guardar / ✏️ Corregir; a correction is re-parsed by rules and
+// changes only the field it talks about. Red flags never wait for the confirmation.
 
 const FLOW = "activity";
 const MAX_QUESTIONS = 3;
@@ -34,29 +42,51 @@ interface ActivityContext {
   fields: ActivityFields;
   texts: string[]; // everything the patient said in this log, for the comment and red flags
   asked: Field[];
+  voice?: boolean; // some of it came from a voice note: confirm before saving
 }
 
 const state = (step: string, context: ActivityContext): ConversationState => ({ flow: FLOW, step, context });
 
 /** Start a log from the patient's first description (text or a voice-note transcript). */
-export async function startActivity(ctx: PatientContext, text: string): Promise<AgentResult> {
+export async function startActivity(ctx: PatientContext, text: string, opts: { voice?: boolean } = {}): Promise<AgentResult> {
   const fields = await extract(text);
-  return next(ctx.patient, ctx.message.phone, { fields, texts: [text], asked: [] });
+  return next(ctx.patient, ctx.message.phone, { fields, texts: [text], asked: [], voice: !!opts.voice });
 }
 
 /** Ask the patient to describe the activity (from the menu). */
 export async function promptActivity(phone: string): Promise<AgentResult> {
-  await sendText(phone, "Cuéntame qué hiciste y cómo te sentiste. Por ejemplo: *corrí 20 minutos y al final me dolió la rodilla*.");
+  await sendText(phone, ACTIVITY_PROMPT_TEXT);
   return { nextState: state("awaiting_description", { fields: emptyFields(), texts: [], asked: [] }) };
 }
 
-export async function handleActivity(ctx: PatientContext): Promise<AgentResult> {
+export async function handleActivity(ctx: PatientContext, opts: { voice?: boolean } = {}): Promise<AgentResult> {
   const { patient, message } = ctx;
-  const context = ctx.state!.context as ActivityContext;
+  const context = { ...(ctx.state!.context as ActivityContext) };
+  if (opts.voice) context.voice = true;
   const step = ctx.state!.step;
   const answer = message.body.trim();
 
-  if (step === "awaiting_description") return startActivity(ctx, answer);
+  if (step === "awaiting_description") return startActivity(ctx, answer, opts);
+
+  if (step === "awaiting_confirm" || step === "awaiting_fix") {
+    const reply = message.buttonPayload ?? answer;
+    // A red flag written while reviewing ("ahora está muy hinchada") saves and escalates now.
+    if (detectRedFlags(answer).length > 0) return save(patient, message.phone, { ...context, texts: [...context.texts, answer] });
+    const pick = step === "awaiting_confirm" ? matchOption(reply, CONFIRM_ACTIVITY)?.id ?? yesNoPick(reply) : null;
+    if (pick === "activity_save") return save(patient, message.phone, context);
+    if (pick === "activity_fix") {
+      await sendText(message.phone, FIX_PROMPT);
+      return { nextState: state("awaiting_fix", context) };
+    }
+    // Anything else is read as the correction itself ("fueron 30 minutos").
+    const fixed = applyActivityCorrection(context.fields, answer);
+    const updated: ActivityContext = fixed
+      ? { ...context, fields: fixed, texts: [...context.texts, `Corrección: ${answer}`] }
+      : context;
+    const lead = fixed ? "" : "No encontré qué cambiar. ";
+    await sendOptions(message.phone, `${lead}${activityBlock("Tu registro", updated.fields)}\n\n¿Lo guardo?`, CONFIRM_ACTIVITY);
+    return { nextState: state("awaiting_confirm", updated) };
+  }
 
   const field = step.replace(/^awaiting_/, "") as Field;
   const fields = { ...context.fields };
@@ -83,8 +113,19 @@ async function next(patient: Patient, phone: string, context: ActivityContext): 
     await sendText(phone, QUESTIONS[missing]);
     return { nextState: state(`awaiting_${missing}`, context) };
   }
-  await save(patient, phone, context);
-  return { nextState: null };
+  if (context.voice && !urgent) {
+    await sendOptions(phone, voiceEchoText(context.texts.join(" / "), context.fields), CONFIRM_ACTIVITY);
+    return { nextState: state("awaiting_confirm", context) };
+  }
+  return save(patient, phone, context);
+}
+
+/** A whole-message "sí" saves, "no" opens the correction (CLAUDE.md: only a whole-message sí confirms). */
+function yesNoPick(reply: string): "activity_save" | "activity_fix" | null {
+  const yn = parseYesNo(reply);
+  if (yn === "yes" && reply.trim().split(/\s+/).length <= 3) return "activity_save";
+  if (yn === "no" && reply.trim().split(/\s+/).length <= 2) return "activity_fix";
+  return null;
 }
 
 function nextMissing({ fields, asked }: ActivityContext): Field | null {
@@ -101,9 +142,9 @@ function nextMissing({ fields, asked }: ActivityContext): Field | null {
   return order.find(([field, isMissing]) => isMissing && !asked.includes(field))?.[0] ?? null;
 }
 
-async function save(patient: Patient, phone: string, { fields, texts }: ActivityContext): Promise<void> {
+async function save(patient: Patient, phone: string, { fields, texts }: ActivityContext): Promise<AgentResult> {
   const allText = texts.join(". ");
-  const pain = fields.no_pain && fields.pain_nprs === null ? 0 : fields.pain_nprs;
+  const pain = effectivePain(fields);
   const flags = detectRedFlags(allText, pain);
   const activity = fields.activity ?? "Actividad";
 
@@ -123,21 +164,11 @@ async function save(patient: Patient, phone: string, { fields, texts }: Activity
 
   if (flags.length > 0) {
     await handleRedFlag(patient, phone, `${activity}: ${allText}`, flags, { pain, record: false });
-    return;
+    return { nextState: null };
   }
-  await sendText(phone, `Anotado: ${summary(activity, fields, pain)}. Tu terapeuta lo verá antes de tu próxima sesión.`);
-}
-
-function summary(activity: string, fields: ActivityFields, pain: number | null): string {
-  const parts = [activity.toLowerCase() + (fields.duration_min !== null ? ` ${fields.duration_min} min` : "")];
-  if (pain === 0) parts.push("sin dolor");
-  else if (pain !== null) {
-    let p = `dolor ${pain}/10`;
-    if (fields.pain_location) p += ` en ${fields.pain_location}`;
-    if (fields.onset_min !== null) p += fields.onset_min === 0 ? " desde el inicio" : ` desde el minuto ${fields.onset_min}`;
-    parts.push(p);
-  }
-  return parts.join(", ");
+  const shown = { ...fields, activity, pain_nprs: pain };
+  await sendOptions(phone, savedActivityText(shown, pain === null || pain <= 3), NEXT_AFTER_ACTIVITY);
+  return { nextState: nextStepState("activity") };
 }
 
 /** Link the log to a plan activity ("Correr 20 min") when the names match. */
@@ -170,7 +201,8 @@ async function extract(text: string): Promise<ActivityFields> {
   } catch (err) {
     console.error("[activity] extraction failed, using rules", err);
   }
-  return { ...emptyFields(), duration_min: parseDuration(text), pain_nprs: painScoreIn(text) };
+  const noPain = /\b(sin dolor|no me dolio|no dolio|nada de dolor)\b/.test(normalize(text));
+  return { ...emptyFields(), activity: activityNameIn(text), duration_min: parseDuration(text), pain_nprs: painScoreIn(text), no_pain: noPain };
 }
 
 function emptyFields(): ActivityFields {

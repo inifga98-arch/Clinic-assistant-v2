@@ -4,6 +4,7 @@ import type { Patient, PlanItem } from "@/lib/db/types";
 import type { AgentResult, ConversationState, PatientContext } from "@/lib/agents/types";
 import { matchOption, sendOptions, sendText, type Option } from "@/lib/whatsapp/send";
 import { CHECKIN_PAYLOADS, describeExercise, parseCheckinStatus, parseNumberList, parsePainReply, type CheckinStatus } from "./parse";
+import { NEXT_AFTER_CHECKIN } from "./patient-format";
 import { handleRedFlag } from "./safety";
 import { detectRedFlags } from "./signals";
 import { clinicTimeToUtc, clinicToday } from "./time";
@@ -17,9 +18,9 @@ import { clinicTimeToUtc, clinicToday } from "./time";
 const FLOW = "checkin";
 
 export const STATUS_OPTIONS: Option[] = [
-  { id: "checkin_all", title: "Todos" },
-  { id: "checkin_some", title: "Algunos" },
-  { id: "checkin_none", title: "Hoy no" },
+  { id: "checkin_all", title: "Todos", icon: "✅" },
+  { id: "checkin_some", title: "Algunos", icon: "🟡" },
+  { id: "checkin_none", title: "Hoy no", icon: "❌" },
 ];
 
 export interface CheckinContext {
@@ -30,6 +31,11 @@ export interface CheckinContext {
 }
 
 const state = (step: string, context: CheckinContext): ConversationState => ({ flow: FLOW, step, context });
+
+/** After a log: the next-step options are open for one reply (index.ts handles "next"). */
+export function nextStepState(after: "checkin" | "activity"): ConversationState {
+  return { flow: "next", step: "awaiting_choice", context: { after } };
+}
 
 /** Today's exercises from the patient's active plan, in the order the therapist set. */
 export async function todaysExercises(patientId: string, now = new Date()): Promise<PlanItem[]> {
@@ -89,13 +95,14 @@ export async function handleCheckin(ctx: PatientContext): Promise<AgentResult> {
     }
     if (status === "none") {
       await saveLogs(patient, context, [], null, null);
-      await sendText(
+      await sendOptions(
         message.phone,
         patient.reminders_opt_in
-          ? "Gracias por avisarme. Mañana te vuelvo a recordar."
-          : "Gracias por avisarme. Escríbeme cuando los hagas.",
+          ? "Gracias por avisarme. Mañana te vuelvo a recordar. ¿Hiciste alguna otra actividad?"
+          : "Gracias por avisarme. Escríbeme cuando los hagas. ¿Hiciste alguna otra actividad?",
+        NEXT_AFTER_CHECKIN,
       );
-      return { nextState: null };
+      return { nextState: nextStepState("checkin") };
     }
     await sendOptions(message.phone, `¿Cómo te fue hoy con tus ejercicios?\n\n${bulleted(context)}`, STATUS_OPTIONS);
     return { nextState: state("awaiting_status", context) };
@@ -124,8 +131,14 @@ export async function handleCheckin(ctx: PatientContext): Promise<AgentResult> {
       await handleRedFlag(patient, message.phone, summary, flags, { pain });
       return { nextState: null };
     }
-    await sendText(message.phone, "Gracias, lo anoté para tu terapeuta. ¡Sigue así!");
-    return { nextState: null };
+    const doneCount = (context.done ?? []).length;
+    await sendOptions(
+      message.phone,
+      `*Registrado*\nEjercicios: ${doneCount} de ${context.items.length}\nDolor: ${pain === 0 ? "sin dolor" : `${pain}/10`}` +
+        `${comment ? `\nNota: ${comment}` : ""}\n\n¡Bien hecho! 💪 Lo verá tu terapeuta. ¿Algo más?`,
+      NEXT_AFTER_CHECKIN,
+    );
+    return { nextState: nextStepState("checkin") };
   }
 
   return handleCheckin({ ...ctx, state: null });
@@ -146,7 +159,7 @@ function bulleted(context: CheckinContext): string {
 }
 
 async function askPain(phone: string, context: CheckinContext): Promise<AgentResult> {
-  await sendText(phone, "¿Sentiste dolor al hacerlos? Del 0 al 10, y si quieres, un comentario.");
+  await sendText(phone, "¿Sentiste dolor al hacerlos? Del 0 al 10, donde 0 es nada. Si quieres, agrega un comentario: *2, las sentadillas me costaron*.");
   return { nextState: state("awaiting_pain", context) };
 }
 

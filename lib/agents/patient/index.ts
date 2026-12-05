@@ -1,28 +1,44 @@
 import "server-only";
 import { transcribeVoiceNote } from "@/lib/ai/transcribe";
 import type { AgentResult, IncomingMessage, PatientContext } from "@/lib/agents/types";
-import { matchOption, sendOptions, sendText, type Option } from "@/lib/whatsapp/send";
+import { deleteTwilioMedia } from "@/lib/whatsapp/media";
+import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { handleActivity, promptActivity, startActivity } from "./activity";
 import { handleCheckin, startsCheckin } from "./checkin";
+import { handleDetails } from "./details";
+import { forwardQuestion, handleDischarged } from "./forward";
 import { looksLikeActivity } from "./parse";
+import {
+  DONE_TEXT, MENU, NEXT_AFTER_ACTIVITY, NEXT_AFTER_CHECKIN, PHOTO_ONLY_TEXT, firstNameOf, looksLikeTreatmentQuestion,
+  menuText, reportsPastActivity,
+} from "./patient-format";
 import { handleOptOut, handleRedFlag } from "./safety";
 import { detectRedFlags, isOptOut } from "./signals";
 import { handleWelcome, needsWelcome } from "./welcome";
 
 // Patient agent. Owner: Person 3. Flows C (reminder check-in) and D (activity log), plus
-// consent (P-1), opt-out "parar" (P-8) and red flags (P-6). See docs/prd.md.
+// consent (P-1), own details (Flow A piece 2), opt-out "parar" (P-8), red flags (P-6),
+// questions for the therapist (P-7) and discharged patients. See docs/prd.md and
+// docs/superpowers/specs/2026-12-04-patient-finish-design.md.
 // Rule X-4: never diagnose, change the plan or give clinical advice. Log, remind, escalate.
 //
-// Order on every message: voice -> red flags -> opt-out -> consent -> flow in progress ->
-// new intent (check-in, activity) -> menu.
-
-const MENU: Option[] = [
-  { id: "menu_checkin", title: "Mis ejercicios de hoy" },
-  { id: "menu_activity", title: "Una actividad" },
-];
+// Order on every message: photos -> voice -> red flags -> opt-out -> discharged -> consent ->
+// flow in progress -> new intent (question, activity, check-in) -> menu.
 
 export async function handlePatientMessage(input: PatientContext): Promise<AgentResult> {
+  // Photos are not used by any patient flow: delete them from Twilio (no form photos kept).
+  const images = input.message.media.filter((m) => m.contentType.startsWith("image/"));
+  if (images.length > 0) {
+    await Promise.all(images.map((m) => deleteTwilioMedia(m.url)));
+    const hasAudio = input.message.media.some((m) => m.contentType.startsWith("audio/"));
+    if (!input.message.body.trim() && !hasAudio) {
+      await sendText(input.message.phone, PHOTO_ONLY_TEXT);
+      return { nextState: input.state };
+    }
+  }
+
   // Voice notes become text first, so every check below works the same for them.
+  const voice = isVoiceOnly(input.message);
   const message = await withTranscript(input.message);
   if (message === null) {
     await sendText(input.message.phone, "No pude escuchar tu nota de voz. ¿Me lo puedes escribir?");
@@ -39,7 +55,7 @@ export async function handlePatientMessage(input: PatientContext): Promise<Agent
   const flags = flowHandlesFlags ? [] : detectRedFlags(message.body);
   if (flags.length > 0 && patient.consent_at && looksLikeActivity(message.body)) {
     // "Me caí corriendo": save it as a flagged activity log; startActivity escalates at once.
-    return startActivity(ctx, message.body);
+    return startActivity(ctx, message.body, { voice });
   }
   if (flags.length > 0) {
     await handleRedFlag(patient, message.phone, message.body, flags);
@@ -51,27 +67,68 @@ export async function handlePatientMessage(input: PatientContext): Promise<Agent
     return { nextState: null };
   }
 
+  // Rehearsal finding 10: a discharged patient is offered to resume instead of the logging
+  // menu. An activity they report is still logged (the baja design keeps that), and red
+  // flags above still alert their last therapist.
+  if (patient.status === "discharged") {
+    if (patient.consent_at && state?.flow === "activity") return handleActivity(ctx, { voice });
+    if (patient.consent_at && state?.flow !== "discharged" && looksLikeActivity(message.body) && reportsPastActivity(message.body)) {
+      return startActivity(ctx, message.body, { voice });
+    }
+    return handleDischarged(ctx);
+  }
+
   // P-1: nothing is logged until the patient accepts the privacy notice.
   if (needsWelcome(ctx)) return handleWelcome(ctx);
 
+  if (state?.flow === "details") return handleDetails(ctx);
   if (state?.flow === "checkin") return handleCheckin(ctx);
-  if (state?.flow === "activity") return handleActivity(ctx);
+  if (state?.flow === "activity") return handleActivity(ctx, { voice });
   if (state?.flow === "menu") {
     const choice = matchOption(message.buttonPayload ?? message.body, MENU);
-    // Start fresh: the "1" that picked the menu item must not count as "1. Todos".
-    const blank = { ...message, body: "", buttonPayload: null };
-    if (choice?.id === "menu_checkin") return handleCheckin({ ...ctx, state: null, message: blank });
+    if (choice?.id === "menu_checkin") return handleCheckin({ ...ctx, state: null, message: blank(message) });
     if (choice?.id === "menu_activity") return promptActivity(message.phone);
   }
+  if (state?.flow === "next") {
+    // The options after a saved log. Anything else is a new message, handled below.
+    const text = message.buttonPayload ?? message.body;
+    const pick = /^\s*\d\s*$/.test(text)
+      ? matchNextByNumber(text, state.context) // "1" means different things in the two lists
+      : matchOption(text, [...NEXT_AFTER_ACTIVITY, ...NEXT_AFTER_CHECKIN])?.id ?? null;
+    if (pick === "next_checkin") return handleCheckin({ ...ctx, state: null, message: blank(message) });
+    if (pick === "next_activity") return promptActivity(message.phone);
+    if (pick === "next_done") {
+      await sendText(message.phone, DONE_TEXT);
+      return { nextState: null };
+    }
+  }
+
+  // P-7: a question about the treatment goes to the therapist, before activity detection
+  // ("¿puedo correr mañana?" mentions running but is not a log).
+  if (looksLikeTreatmentQuestion(message.body)) return forwardQuestion(ctx);
 
   // P-4 / P-5: the patient logs on their own, any time.
-  if (looksLikeActivity(message.body)) return startActivity(ctx, message.body);
+  if (looksLikeActivity(message.body)) return startActivity(ctx, message.body, { voice });
   if (startsCheckin(ctx)) return handleCheckin(ctx);
 
   // Nothing recognised: show what they can log.
-  const firstName = patient.full_name.split(" ")[0];
-  await sendOptions(message.phone, `Hola, ${firstName}. ¿Qué quieres registrar?`, MENU);
+  await sendOptions(message.phone, menuText(firstNameOf(patient.full_name)), MENU);
   return { nextState: { flow: "menu", step: "awaiting_choice", context: {} } };
+}
+
+/** Start fresh: the "1" that picked a menu item must not count as "1. Todos". */
+function blank(message: IncomingMessage): IncomingMessage {
+  return { ...message, body: "", buttonPayload: null };
+}
+
+/** A numbered reply to the next-step list: which list was sent is in the state's context. */
+function matchNextByNumber(body: string, context: Record<string, unknown>): string | null {
+  const list = context.after === "checkin" ? NEXT_AFTER_CHECKIN : NEXT_AFTER_ACTIVITY;
+  return list[Number(body.trim()) - 1]?.id ?? null;
+}
+
+function isVoiceOnly(message: IncomingMessage): boolean {
+  return !message.body && message.media.some((m) => m.contentType.startsWith("audio/"));
 }
 
 /**

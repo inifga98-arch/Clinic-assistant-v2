@@ -51,6 +51,12 @@ export interface Patient {
   /** Migration 0006. The last "Dar de baja"; kept if the patient comes back. */
   discharged_at: Timestamp | null;
   discharge_reason: string | null;
+  /** Migration 0004. Given by the patient after consent (lib/agents/patient/details.ts). */
+  emergency_contact_name: string | null;
+  emergency_contact_relationship: string | null;
+  emergency_contact_phone: string | null; // E.164
+  /** Migration 0004. When the patient was asked for their details; asked only once. */
+  details_asked_at: Timestamp | null;
   created_at: Timestamp;
 }
 
