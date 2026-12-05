@@ -10,8 +10,9 @@ import { forwardQuestion, handleDischarged } from "./forward";
 import { looksLikeActivity } from "./parse";
 import {
   DONE_TEXT, MENU, NEXT_AFTER_ACTIVITY, NEXT_AFTER_CHECKIN, PHOTO_ONLY_TEXT, firstNameOf, looksLikeTreatmentQuestion,
-  menuText, reportsPastActivity,
+  menuText, reportsPastActivity, voiceMenuText,
 } from "./patient-format";
+import { onboardingQuestion } from "./onboarding-logic";
 import { handleOptOut, handleRedFlag } from "./safety";
 import { detectRedFlags, isOptOut } from "./signals";
 import { handleWelcome, needsWelcome } from "./welcome";
@@ -22,8 +23,9 @@ import { handleWelcome, needsWelcome } from "./welcome";
 // docs/superpowers/specs/2026-12-04-patient-finish-design.md.
 // Rule X-4: never diagnose, change the plan or give clinical advice. Log, remind, escalate.
 //
-// Order on every message: photos -> voice -> red flags -> opt-out -> discharged -> consent ->
-// flow in progress -> new intent (question, activity, check-in) -> menu.
+// Order on every message: photos -> voice -> red flags -> opt-out -> discharged -> question
+// during onboarding -> consent -> flow in progress -> new intent (question, activity,
+// check-in) -> menu. A red flag or question during onboarding re-asks the pending question.
 
 export async function handlePatientMessage(input: PatientContext): Promise<AgentResult> {
   // Photos are not used by any patient flow: delete them from Twilio (no form photos kept).
@@ -55,11 +57,12 @@ export async function handlePatientMessage(input: PatientContext): Promise<Agent
   const flags = flowHandlesFlags ? [] : detectRedFlags(message.body);
   if (flags.length > 0 && patient.consent_at && looksLikeActivity(message.body)) {
     // "Me caí corriendo": save it as a flagged activity log; startActivity escalates at once.
-    return startActivity(ctx, message.body, { voice });
+    const result = await startActivity(ctx, message.body, { voice });
+    return (await resumeOnboarding(ctx)) ?? result;
   }
   if (flags.length > 0) {
     await handleRedFlag(patient, message.phone, message.body, flags);
-    return { nextState: null };
+    return (await resumeOnboarding(ctx)) ?? { nextState: null };
   }
 
   if (isOptOut(message.body)) {
@@ -76,6 +79,13 @@ export async function handlePatientMessage(input: PatientContext): Promise<Agent
       return startActivity(ctx, message.body, { voice });
     }
     return handleDischarged(ctx);
+  }
+
+  // P-7 mid-onboarding: "¿puedo correr mañana?" is not an answer to the pending question.
+  // Forward it, then ask that question again. Nothing is saved before consent.
+  if (onboardingQuestion(state) && looksLikeTreatmentQuestion(message.body)) {
+    await forwardQuestion(ctx, { record: !!patient.consent_at });
+    return (await resumeOnboarding(ctx))!;
   }
 
   // P-1: nothing is logged until the patient accepts the privacy notice.
@@ -111,9 +121,23 @@ export async function handlePatientMessage(input: PatientContext): Promise<Agent
   if (looksLikeActivity(message.body)) return startActivity(ctx, message.body, { voice });
   if (startsCheckin(ctx)) return handleCheckin(ctx);
 
-  // Nothing recognised: show what they can log.
-  await sendOptions(message.phone, menuText(firstNameOf(patient.full_name)), MENU);
+  // Nothing recognised: show what they can log. A voice note is echoed first, so the
+  // patient knows it was heard.
+  const firstName = firstNameOf(patient.full_name);
+  await sendOptions(message.phone, voice ? voiceMenuText(firstName, message.body) : menuText(firstName), MENU);
   return { nextState: { flow: "menu", step: "awaiting_choice", context: {} } };
+}
+
+/**
+ * Mid-onboarding (welcome or details), ask the pending question again and keep the state.
+ * Returns null when the patient was not onboarding.
+ */
+async function resumeOnboarding(ctx: PatientContext): Promise<AgentResult | null> {
+  const pending = onboardingQuestion(ctx.state);
+  if (!pending) return null;
+  if (pending.options) await sendOptions(ctx.message.phone, pending.body, pending.options);
+  else await sendText(ctx.message.phone, pending.body);
+  return { nextState: ctx.state };
 }
 
 /** Start fresh: the "1" that picked a menu item must not count as "1. Todos". */

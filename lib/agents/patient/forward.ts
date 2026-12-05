@@ -18,11 +18,14 @@ import {
 
 const DISCHARGED_FLOW = "discharged";
 
-/** P-7: forward a treatment question to the assigned therapist and tell the patient. */
-export async function forwardQuestion(ctx: PatientContext): Promise<AgentResult> {
+/**
+ * P-7: forward a treatment question to the assigned therapist and tell the patient.
+ * Before consent nothing is saved to the timeline (record: false); the therapist still hears.
+ */
+export async function forwardQuestion(ctx: PatientContext, opts: { record?: boolean } = {}): Promise<AgentResult> {
   const { patient, message } = ctx;
   const question = message.body.trim();
-  await logForHumans(patient, "Pregunta del paciente", question);
+  if (opts.record !== false) await logForHumans(patient, "Pregunta del paciente", question);
   const therapist = await therapistOf(patient.assigned_therapist_id);
   const sent = therapist ? (await notifyTherapist(therapist, questionNoticeText(patient.full_name, question))) !== "failed" : false;
   await sendText(message.phone, questionAckText(sent && therapist ? firstNameOf(therapist.full_name) : null));

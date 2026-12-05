@@ -177,3 +177,81 @@ export function parseOnset(text: string): number | null {
   if (m) return Number(m[1]);
   return parseDuration(text);
 }
+
+const UNIT_WORDS: Record<string, number> = {
+  cero: 0, un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9,
+  diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17,
+  dieciocho: 18, diecinueve: 19, veinte: 20, veintiun: 21, veintiuno: 21, veintiuna: 21, veintidos: 22,
+  veintitres: 23, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28,
+  veintinueve: 29,
+};
+const TENS_WORDS: Record<string, number> = {
+  treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100,
+};
+
+/** Every number in normalized text, as digits or Spanish words ("treinta y cinco" -> 35), with the index of its last word. */
+function numbersIn(words: string[]): Array<{ value: number; last: number }> {
+  const found: Array<{ value: number; last: number }> = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (/^\d{1,4}$/.test(w)) {
+      found.push({ value: Number(w), last: i });
+    } else if (w in TENS_WORDS) {
+      const tens = TENS_WORDS[w];
+      const unitAfterY = UNIT_WORDS[words[i + 2]];
+      const unitAfter = UNIT_WORDS[words[i + 1]];
+      if (tens < 100 && words[i + 1] === "y" && unitAfterY >= 1 && unitAfterY <= 9) {
+        found.push({ value: tens + unitAfterY, last: i + 2 });
+        i += 2;
+      } else if (tens === 100 && unitAfter !== undefined) {
+        found.push({ value: tens + unitAfter, last: i + 1 });
+        i += 1;
+      } else {
+        found.push({ value: tens, last: i });
+      }
+    } else if (w in UNIT_WORDS) {
+      found.push({ value: UNIT_WORDS[w], last: i });
+    }
+  }
+  return found;
+}
+
+/**
+ * Minutes the patient actually said: numbers ("25 min", "veinticinco minutos"), hours
+ * ("una hora", "dos horas y media", "hora y media", "media hora", "cuarto de hora") and
+ * "desde el inicio" (0). A minute the model returns that is not in this set was guessed.
+ * Pain scores ("como un 4") also land in the set; the guard catches minutes with no number
+ * behind them at all, which is how the model invents them.
+ */
+export function minutesSaid(text: string): Set<number> {
+  const t = normalize(text);
+  const words = t.split(" ");
+  const out = new Set<number>();
+  for (const { value, last } of numbersIn(words)) {
+    const after = words.slice(last + 1, last + 4).join(" ");
+    const hours = /^(h|hr|hrs|hora|horas)\b/.exec(after);
+    if (hours) {
+      const extra = /^\S+ y media\b/.test(after) ? 30 : /^\S+ y cuarto\b/.test(after) ? 15 : 0;
+      out.add(value * 60 + extra);
+    } else if (!/^cuartos? de hora\b/.test(after)) {
+      out.add(value);
+    }
+  }
+  // Amounts without a number word in front ("una hora", "dos horas" are counted above).
+  if (/\bhora y media\b/.test(t)) out.add(90);
+  if (/\bhora y cuarto\b/.test(t)) out.add(75);
+  if (/\bmedia hora\b/.test(t)) out.add(30);
+  if (/\btres cuartos de hora\b/.test(t)) out.add(45);
+  else if (/\bcuarto de hora\b/.test(t)) out.add(15);
+  if (parseOnset(text) === 0) out.add(0);
+  return out;
+}
+
+/** The patient said when the pain started, maybe without a minute ("casi al final", "a la mitad"). */
+export function mentionsOnset(text: string): boolean {
+  const t = normalize(text);
+  return (
+    /\b(empez\w*|comenz\w*) a (doler|molestar)\b|\bel dolor (empez|comenz)\w*/.test(t) ||
+    /\b(al final|a la mitad|al (inicio|principio)|desde el (inicio|principio|comienzo)|a los \d+|minuto \d+)\b/.test(t)
+  );
+}

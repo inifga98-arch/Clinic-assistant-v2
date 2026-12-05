@@ -5,7 +5,7 @@
 
 import type { Option } from "../../whatsapp/options";
 import type { ActivityFields } from "./activity-schema";
-import { parseDuration, parseOnset, parsePainReply } from "./parse";
+import { minutesSaid, parseDuration, parseOnset, parsePainReply } from "./parse";
 import { normalize } from "./signals";
 
 // ---------------------------------------------------------------- options
@@ -88,10 +88,30 @@ export function activityBlock(title: string, f: ActivityFields): string {
   return `*${title}*\n${lines.join("\n")}`;
 }
 
+/** "🎙️ Esto entendí: «…»": every voice note is echoed, so the patient knows we heard it. */
+function heardLine(transcript: string): string {
+  const quote = transcript.length > 400 ? `${transcript.slice(0, 400)}…` : transcript;
+  return `🎙️ Esto entendí: «${quote}»`;
+}
+
 /** Shown before saving a voice-note log: the transcript, then the fields. */
 export function voiceEchoText(transcript: string, f: ActivityFields): string {
-  const quote = transcript.length > 400 ? `${transcript.slice(0, 400)}…` : transcript;
-  return `🎙️ Esto entendí: «${quote}»\n\n${activityBlock("Tu registro", f)}\n\n¿Lo guardo?`;
+  return `${heardLine(transcript)}\n\n${activityBlock("Tu registro", f)}\n\n¿Lo guardo?`;
+}
+
+/** A voice note that is not a log: echo it, then ask what to log (instead of a bare menu). */
+export function voiceMenuText(firstName: string, transcript: string): string {
+  return `${heardLine(transcript)}\n\n${firstName}, ¿qué quieres registrar?`;
+}
+
+/**
+ * Never guess numbers (CLAUDE.md): drop any minute the model returned that the patient did
+ * not say ("ya casi al final" is not "minuto 20"). The flow then asks for it instead.
+ */
+export function groundMinutes(f: ActivityFields, text: string): ActivityFields {
+  const said = minutesSaid(text);
+  const keep = (n: number | null) => (n !== null && said.has(n) ? n : null);
+  return { ...f, duration_min: keep(f.duration_min), onset_min: keep(f.onset_min) };
 }
 
 export function savedActivityText(f: ActivityFields, cheer: boolean): string {
