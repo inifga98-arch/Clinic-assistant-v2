@@ -34,7 +34,18 @@ export default async function PacientesPage({ searchParams }: { searchParams: Pr
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-16 pt-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Pacientes</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Pacientes</h1>
+        {/* Convenience only: the import page and action check requireAdmin() themselves. */}
+        {viewer.isAdmin && (
+          <Link
+            href="/pacientes/importar"
+            className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 shadow-sm hover:bg-neutral-50"
+          >
+            Importar pacientes
+          </Link>
+        )}
+      </div>
 
       {/* The search and filter stay on screen (and keep focus) while only the results reload. */}
       <Form action={LIST_PATH} scroll={false} role="search" className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
