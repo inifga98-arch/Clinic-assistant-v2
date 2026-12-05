@@ -9,12 +9,14 @@ import {
 } from "../lib/agents/patient/notify-logic.ts";
 import {
   activityBlock, applyActivityCorrection, effectivePain, looksLikeTreatmentQuestion, planBlock, planOneLine, reportsPastActivity,
-  voiceEchoText, MENU, NEXT_AFTER_ACTIVITY,
+  cleanExtraction, groundMinutes, voiceEchoText, voiceMenuText, MENU, NEXT_AFTER_ACTIVITY,
 } from "../lib/agents/patient/patient-format.ts";
 import { detectRedFlags } from "../lib/agents/patient/signals.ts";
-import { activityNameIn } from "../lib/agents/patient/parse.ts";
+import { activityAnswer, activityNameIn, mentionsOnset, minutesSaid, parseOnset } from "../lib/agents/patient/parse.ts";
 import { formatOptions } from "../lib/whatsapp/options.ts";
-import type { ActivityFields } from "../lib/agents/patient/activity-schema.ts";
+import { ACTIVITY_PROMPT, type ActivityFields } from "../lib/agents/patient/activity-schema.ts";
+import { DETAIL_QUESTIONS } from "../lib/agents/patient/details-logic.ts";
+import { RESUME_LEAD, onboardingQuestion } from "../lib/agents/patient/onboarding-logic.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -141,6 +143,18 @@ eq(activityNameIn("corrí 25 minutos y me dolió"), "Correr", "fallback: corrí 
 eq(activityNameIn("fui al gym"), "Gimnasio", "fallback: gym");
 eq(activityNameIn("me siento bien"), null, "fallback: no activity");
 
+// The answer to "¿Qué actividad hiciste?" is a name only when it names an activity.
+eq(activityAnswer("1"), null, "a bare number is not an activity name");
+eq(activityAnswer("sí"), null, "a reply with no activity word is not a name");
+eq(activityAnswer("corrí"), "Correr", "corrí -> Correr");
+eq(activityAnswer("fui a nadar un rato"), "Nadar", "activity inside a sentence");
+
+// Answers to "¿En qué minuto empezó el dolor?"
+eq(parseOnset("a los 10"), 10, "a los 10");
+eq(parseOnset("como a los 15 min"), 15, "a los 15 min");
+eq(parseOnset("a los veinte"), 20, "a los veinte");
+eq(parseOnset("al final"), null, "words without a minute: null");
+
 // ---------------------------------------------------------------- W7 questions
 for (const [text, q] of [
   ["¿Puedo correr mañana?", true],
@@ -171,6 +185,62 @@ eq(
 );
 eq(planBlock("Laura", [], null), null, "empty plan: nothing sent");
 eq(planOneLine(plan), "Elevación de pierna recta 3×12; Correr 20 min", "one-line plan for a template");
+
+// ---------------------------------------------------------------- F1 minutes are never guessed
+// Simulator run 6 Dec: "ya casi al final me empezó a doler" was saved as "Empezó: minuto 20".
+const said = (text: string) => [...minutesSaid(text)].sort((a, b) => a - b);
+eq(said("corrí 25 min, a los 20 me dolió"), [20, 25], "digits");
+eq(said("salí a correr como veinticinco minutos"), [25], "number word");
+eq(said("caminé treinta y cinco minutos"), [35], "tens y units");
+eq(said("nadé una hora"), [60], "one hour");
+eq(said("bici dos horas y media"), [150], "hours and a half");
+eq(said("caminé media hora"), [30], "half an hour");
+eq(said("corrí hora y media"), [90], "hour and a half");
+eq(said("subí escaleras un cuarto de hora"), [15], "quarter of an hour");
+eq(said("me dolió desde el inicio"), [0], "from the start = 0");
+eq(said("ya casi al final me empezó a doler"), [], "no number, no minutes");
+
+const fromVoice: ActivityFields = { ...run, duration_min: 25, pain_nprs: 4, onset_min: 20, pain_duration: "ya casi al final" };
+const voiceText = "Hoy salí a correr como veinticinco minutos. Ya casi al final me empezó a doler la rodilla derecha, como un cuatro.";
+eq(groundMinutes(fromVoice, voiceText).onset_min, null, "guessed onset (20 never said) is dropped");
+eq(groundMinutes(fromVoice, voiceText).duration_min, 25, "said duration (veinticinco) is kept");
+eq(groundMinutes({ ...run, duration_min: 40 }, "corrí un rato y me dolió a los 20").duration_min, null, "guessed duration is dropped");
+eq(groundMinutes(run, "corrí 25 min, a los 20 me dolió la rodilla, como un 5"), run, "said minutes are untouched");
+eq(groundMinutes({ ...run, onset_min: 0 }, "me dolió desde el principio").onset_min, 0, "desde el principio keeps 0");
+eq(groundMinutes({ ...run, onset_min: 0 }, "corrí 25 min y me dolió").onset_min, null, "0 needs 'desde el inicio'");
+eq(groundMinutes({ ...run, duration_min: 90 }, "caminé hora y media").duration_min, 90, "hora y media keeps 90");
+eq(ACTIVITY_PROMPT.includes("casi al final"), true, "prompt names the no-number onset case");
+// Simulator run 6 Dec: the model returned the string "null", saved as "Actividad: null".
+const stringy = { ...run, activity: "null", pain_location: " ", pain_duration: "None", comment: "N/A" };
+const cleaned = cleanExtraction(stringy, "corrí 25 min, a los 20 me dolió, como un 5");
+eq([cleaned.activity, cleaned.pain_location, cleaned.pain_duration, cleaned.comment], [null, null, null, null], "\"null\", blank, None, N/A strings are empty");
+eq(cleanExtraction(run, "corrí 25 min, a los 20 me dolió la rodilla, como un 5"), run, "real values untouched");
+eq(cleanExtraction({ ...run, onset_min: 7 }, "corrí 25 min").onset_min, null, "cleanExtraction also grounds minutes");
+// When the patient said when it started in words, don't ask for the minute again.
+eq(mentionsOnset("ya casi al final me empezó a doler"), true, "onset in words: not asked again");
+eq(mentionsOnset("a la mitad me dolió"), true, "a la mitad");
+eq(mentionsOnset("corrí 25 minutos y me dolió la rodilla"), false, "no onset said: ask it");
+eq(mentionsOnset("empecé a correr a las 7 y me dolió"), false, "starting the run is not the pain starting");
+
+// ---------------------------------------------------------------- F2/F3 onboarding is resumed
+// After a red flag or a forwarded question, the pending welcome/details question is asked again.
+const wq = (step: string, context: Record<string, unknown> = {}) => onboardingQuestion({ flow: "welcome", step, context });
+eq(wq("awaiting_consent")?.options?.map((o) => o.id), ["consent_yes", "consent_no"], "consent re-asked with its options");
+eq(wq("awaiting_opt_in")?.options?.map((o) => o.id), ["optin_yes", "optin_no"], "reminders re-asked with its options");
+eq(wq("awaiting_time")?.options?.length, 3, "time re-asked with the three times");
+eq(wq("awaiting_opt_in")?.body.startsWith(RESUME_LEAD), true, "re-ask says we are picking up where we were");
+const dq = (step: string, context: Record<string, unknown> = { asked: [], retried: [] }) => onboardingQuestion({ flow: "details", step, context });
+eq(dq("awaiting_dob")?.body, `${RESUME_LEAD} ${DETAIL_QUESTIONS.dob}`, "details: date re-asked");
+eq(dq("awaiting_sex")?.options?.map((o) => o.id), ["female", "male", "skip"], "details: sex re-asked with options");
+eq(dq("awaiting_emergency")?.options, undefined, "details: free-text question has no options");
+eq(dq("awaiting_emergency_phone", { asked: [], retried: [], contactName: "Rosa Méndez" })?.body.includes("Rosa Méndez"), true, "details: contact phone names the contact");
+eq(onboardingQuestion({ flow: "activity", step: "awaiting_confirm", context: {} }), null, "not onboarding: nothing to re-ask");
+eq(onboardingQuestion(null), null, "no state: nothing to re-ask");
+eq(onboardingQuestion({ flow: "welcome", step: "weird", context: {} }), null, "unknown step: nothing to re-ask");
+
+// ---------------------------------------------------------------- F4 a voice note is always echoed
+eq(voiceMenuText("Laura", "la paciente tolera bien la sentadilla"), "🎙️ Esto entendí: «la paciente tolera bien la sentadilla»\n\nLaura, ¿qué quieres registrar?", "unrecognised voice note: echo, then the menu question");
+eq(voiceMenuText("Laura", "x".repeat(500)).includes("…"), true, "long transcript is cut");
 
 if (failed > 0) {
   console.error(`\n${failed} patient check(s) failed`);

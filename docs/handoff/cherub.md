@@ -122,9 +122,15 @@ Design: `docs/superpowers/specs/2026-12-04-patient-finish-design.md`.
 
 **Before merging:** run `supabase/migrations/0004_patient_details.sql` in the Supabase SQL editor,
 then `supabase/tests/0004_check.sql` (rolls back). Then this simulator script, as the synthetic
-patient Lucía Prueba Uno (`--reset` first). Expected replies are in brackets.
+patient Lucía Prueba Uno. Expected replies are in brackets. `--reset` only clears her
+conversation state and exits, so it is its own command; then start the chat:
 
     npm run simulate -- --as "lucia prueba" --reset
+    npm run simulate -- --as "lucia prueba"
+
+The welcome and details only appear once per patient (consent and `details_asked_at` are saved).
+If she has already done them, use Laura Méndez Ruiz from `hice mis ejercicios` on.
+
     hola                       [welcome with ✅ Acepto / ❌ No acepto]
     1                          [reminders? ✅ / ❌]
     1                          [times with ⏰]
@@ -142,8 +148,14 @@ patient Lucía Prueba Uno (`--reset` first). Expected replies are in brackets.
     ¿puedo correr mañana?      [forwarded to the therapist, never answered]
     se me durmió la mano       [red-flag reply with 911; alert to the therapist]
 
-Voice: `npm run simulate -- --as "lucia prueba" --audio <a voice note describing a run>` should
-show "🎙️ Esto entendí" with ✅ Guardar / ✏️ Corregir; reply `fueron 30 minutos`, then `1`.
+Voice: `npm run simulate -- --as "laura mendez" --audio test_inputs/ws4_patient/audio/corri_casi_al_final.mp3`
+should show "🎙️ Esto entendí" with ✅ Guardar / ✏️ Corregir and no invented "Empezó: minuto …";
+reply `fueron 30 minutos`, then `1`. A voice note that is not a log (any therapist note in
+`test_inputs/ws2_sessions/audio/`) gets "🎙️ Esto entendí: «…»" and then the menu.
+
+Mid-onboarding: a red flag (`se me durmió la mano`) or a question (`¿puedo correr mañana?`) sent
+while a welcome or details question is pending is escalated or forwarded, and then that question
+is asked again ("Sigamos donde íbamos.").
 
 Reminders for one patient only: `npm run reminders -- --dry --phone "+52 55 0000 9101"`.
 

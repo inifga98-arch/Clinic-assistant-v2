@@ -8,10 +8,10 @@ import type { AgentResult, ConversationState, PatientContext } from "@/lib/agent
 import { matchOption, sendOptions, sendText } from "@/lib/whatsapp/send";
 import { ACTIVITY_PROMPT, ActivityExtraction, type ActivityFields } from "./activity-schema";
 import { nextStepState } from "./checkin";
-import { activityNameIn, parseDuration, parseOnset, parsePainReply, parseYesNo } from "./parse";
+import { activityAnswer, activityNameIn, mentionsOnset, parseDuration, parseOnset, parsePainReply, parseYesNo } from "./parse";
 import {
   ACTIVITY_PROMPT_TEXT, CONFIRM_ACTIVITY, FIX_PROMPT, NEXT_AFTER_ACTIVITY, activityBlock, applyActivityCorrection,
-  effectivePain, savedActivityText, voiceEchoText,
+  cleanExtraction, effectivePain, savedActivityText, voiceEchoText,
 } from "./patient-format";
 import { handleRedFlag } from "./safety";
 import { detectRedFlags, normalize, painScoreIn } from "./signals";
@@ -90,7 +90,7 @@ export async function handleActivity(ctx: PatientContext, opts: { voice?: boolea
 
   const field = step.replace(/^awaiting_/, "") as Field;
   const fields = { ...context.fields };
-  if (field === "activity") fields.activity = answer ? capitalize(answer.slice(0, 60)) : null;
+  if (field === "activity") fields.activity = activityAnswer(answer);
   if (field === "duration_min") fields.duration_min = parseDuration(answer);
   if (field === "pain_nprs") {
     const { pain, comment } = parsePainReply(answer);
@@ -101,7 +101,8 @@ export async function handleActivity(ctx: PatientContext, opts: { voice?: boolea
   if (field === "pain_location") fields.pain_location = answer ? answer.slice(0, 120) : null;
   if (field === "onset_min") fields.onset_min = parseOnset(answer);
 
-  return next(patient, message.phone, { fields, texts: [...context.texts, answer], asked: [...context.asked, field] });
+  // Keep the rest of the context: a log that started as a voice note is still confirmed before saving.
+  return next(patient, message.phone, { ...context, fields, texts: [...context.texts, answer], asked: [...context.asked, field] });
 }
 
 /** Ask the next missing field, or save when nothing is missing or we've asked enough. */
@@ -128,7 +129,7 @@ function yesNoPick(reply: string): "activity_save" | "activity_fix" | null {
   return null;
 }
 
-function nextMissing({ fields, asked }: ActivityContext): Field | null {
+function nextMissing({ fields, asked, texts }: ActivityContext): Field | null {
   if (asked.length >= MAX_QUESTIONS) return null;
   const hurt = (fields.pain_nprs ?? 0) > 0;
   const order: Array<[Field, boolean]> = [
@@ -136,7 +137,8 @@ function nextMissing({ fields, asked }: ActivityContext): Field | null {
     ["duration_min", fields.duration_min === null],
     ["pain_nprs", fields.pain_nprs === null && !fields.no_pain],
     ["pain_location", hurt && fields.pain_location === null],
-    ["onset_min", hurt && fields.onset_min === null],
+    // "Ya casi al final": they said when in words (kept in the note); don't ask for a minute.
+    ["onset_min", hurt && fields.onset_min === null && !mentionsOnset(texts.join(". "))],
   ];
   // Never ask the same thing twice: an answer we couldn't parse stays as text in the comment.
   return order.find(([field, isMissing]) => isMissing && !asked.includes(field))?.[0] ?? null;
@@ -166,7 +168,7 @@ async function save(patient: Patient, phone: string, { fields, texts }: Activity
     await handleRedFlag(patient, phone, `${activity}: ${allText}`, flags, { pain, record: false });
     return { nextState: null };
   }
-  const shown = { ...fields, activity, pain_nprs: pain };
+  const shown = { ...fields, pain_nprs: pain }; // no name: the card says "sin nombre", not "Actividad: Actividad"
   await sendOptions(phone, savedActivityText(shown, pain === null || pain <= 3), NEXT_AFTER_ACTIVITY);
   return { nextState: nextStepState("activity") };
 }
@@ -196,7 +198,7 @@ async function extract(text: string): Promise<ActivityFields> {
       response_format: zodResponseFormat(ActivityExtraction, "activity_log"),
     });
     const parsed = completion.choices[0]?.message.parsed;
-    if (parsed) return parsed;
+    if (parsed) return cleanExtraction(parsed, text);
     console.error("[activity] model returned no parsed output");
   } catch (err) {
     console.error("[activity] extraction failed, using rules", err);
@@ -216,8 +218,4 @@ function emptyFields(): ActivityFields {
     pain_duration: null,
     comment: null,
   };
-}
-
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }

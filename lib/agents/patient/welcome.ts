@@ -3,8 +3,9 @@ import { db } from "@/lib/db/server";
 import type { Patient } from "@/lib/db/types";
 import type { AgentResult, ConversationState, PatientContext } from "@/lib/agents/types";
 import { saveState } from "@/lib/router/state";
-import { matchOption, sendOptions, sendTemplate, sendText, type Option } from "@/lib/whatsapp/send";
+import { matchOption, sendOptions, sendTemplate, sendText } from "@/lib/whatsapp/send";
 import { maybeStartDetails } from "./details";
+import { CONSENT, OPT_IN, TIMES } from "./onboarding-logic";
 import { formatTime, parseTime, parseYesNo } from "./parse";
 
 // P-1 welcome + consent. Owner: Person 3.
@@ -18,20 +19,6 @@ import { formatTime, parseTime, parseYesNo } from "./parse";
 // hours later, after the 30-minute state has expired).
 
 const FLOW = "welcome";
-
-const CONSENT: Option[] = [
-  { id: "consent_yes", title: "Acepto", icon: "✅" },
-  { id: "consent_no", title: "No acepto", icon: "❌" },
-];
-const OPT_IN: Option[] = [
-  { id: "optin_yes", title: "Sí, recuérdame", icon: "✅" },
-  { id: "optin_no", title: "No, gracias", icon: "❌" },
-];
-const TIMES: Option[] = [
-  { id: "08:00", title: "Mañana (8:00 am)", icon: "⏰" },
-  { id: "14:00", title: "Tarde (2:00 pm)", icon: "⏰" },
-  { id: "19:00", title: "Noche (7:00 pm)", icon: "⏰" },
-];
 
 const state = (step: string): ConversationState => ({ flow: FLOW, step, context: {} });
 
