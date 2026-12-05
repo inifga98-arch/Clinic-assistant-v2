@@ -3,13 +3,15 @@
 Pages for clinic staff: login (C-1), patient list (C-2), patient page with timeline (C-3, C-4),
 PDF export (C-7). See `docs/prd.md` → "CRM" and
 `docs/superpowers/specs/2026-12-03-crm-login-patient-list-design.md`; Equipo (onboarding screen 1):
-`docs/superpowers/specs/2026-12-04-crm-equipo-design.md`.
+`docs/superpowers/specs/2026-12-04-crm-equipo-design.md`; Importar pacientes (screen 2):
+`docs/superpowers/specs/2026-12-04-crm-importar-pacientes-design.md`.
 
 - Read data as the logged-in user with `crmClient()` (`_lib/supabase.ts`: anon key + session
   cookie), so the RLS policies in `supabase/migrations/0001_init.sql` limit staff to their own
   clinic. Do not use `lib/db/server.ts` (service role) to render CRM pages. It is used only in
   server actions: the login action's "is this an active staff email?" check, and the Equipo
-  actions (`(staff)/equipo/actions.ts`), which write staff and pass on patients. Staff may only
+  actions (`(staff)/equipo/actions.ts`), which write staff and pass on patients, and the import
+  action (`(staff)/pacientes/importar/actions.ts`), which inserts patients. Staff may only
   read (`staff_read` policies), so those actions check `requireAdmin()` first, load the person by
   id and the admin's clinic, validate again with the form's function, and filter every write by
   that clinic.
@@ -36,3 +38,5 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/equipo/nuevo` | Agregar persona |
 | `/equipo/<id>` | Editar, Desactivar (passing patients on), Reactivar |
 | `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |
+| `/pacientes/importar` | Importar pacientes (admins): .xlsx or .csv → preview → one insert |
+| `/pacientes/importar/plantilla` | the CSV template (title row only) |

@@ -27,6 +27,27 @@ import {
   validateStaffInput,
   type StaffMember,
 } from "../app/(crm)/_lib/staff-logic.ts";
+import {
+  cellText,
+  checkRows,
+  decodeCsv,
+  importPhone,
+  fileKind,
+  importButtonText,
+  importCounts,
+  mapHeaders,
+  matchTherapist,
+  parseCsv,
+  parseDate,
+  parseSex,
+  resultSummary,
+  slimTable,
+  tableError,
+  TEMPLATE_HEADER,
+  toTable,
+  visitTimestamp,
+  zipUncompressedSize,
+} from "../app/(crm)/_lib/import-logic.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -342,6 +363,262 @@ eq(deactivatedText("Ana Torres", "Luis Báez", 1), "Listo. Ana Torres ya no est�
 eq(passedText("Luis Báez", 2), "Listo. Avísale a Luis Báez que ahora tiene 2 pacientes más.", "passed on: who to tell");
 eq(passedText(null, 0), "Listo. No quedaban pacientes por pasar.", "passed on: nothing left (someone else finished it)");
 eq(deactivatedText("Carla Recepción", null, 0), "Listo. Carla Recepción ya no está en el equipo.", "deactivated: nobody to tell");
+
+// ---------------------------------------------------------------- Importar pacientes
+const enc = (s: string) => new TextEncoder().encode(s);
+
+// CSV: encodings, separators, quotes
+eq(decodeCsv(new Uint8Array([0xef, 0xbb, 0xbf, ...enc("Nombre,Teléfono")])), "Nombre,Teléfono", "csv: UTF-8 with BOM (Excel's CSV UTF-8), BOM dropped");
+eq(decodeCsv(enc("María Núñez")), "María Núñez", "csv: UTF-8 without BOM");
+eq(decodeCsv(new Uint8Array([0x4d, 0x61, 0x72, 0xed, 0x61, 0x20, 0x4e, 0xfa, 0xf1, 0x65, 0x7a])), "María Núñez", "csv: Excel's plain CSV (Windows-1252) keeps accents");
+eq(decodeCsv(new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0xf1, 0x00])), "Añ", "csv: Excel's Unicode text (UTF-16)");
+eq(parseCsv("Nombre,Teléfono\r\nAna Prueba,5500009701\r\n"), [["Nombre", "Teléfono"], ["Ana Prueba", "5500009701"]], "csv: comma, CRLF, trailing newline");
+eq(parseCsv("Nombre;Teléfono;Diagnóstico\nAna Prueba;5500009701;Lumbalgia, crónica"), [["Nombre", "Teléfono", "Diagnóstico"], ["Ana Prueba", "5500009701", "Lumbalgia, crónica"]], "csv: semicolon separator (Excel in Spanish) keeps commas inside");
+eq(parseCsv('Nombre,Diagnóstico\n"Pérez, Ana","Dolor ""agudo""\nrodilla"'), [["Nombre", "Diagnóstico"], ["Pérez, Ana", 'Dolor "agudo"\nrodilla']], "csv: quotes, escaped quotes and a line break inside a cell");
+eq(parseCsv("Nombre\tTeléfono\nAna Prueba\t5500009701"), [["Nombre", "Teléfono"], ["Ana Prueba", "5500009701"]], "csv: tab separator (Unicode text)");
+eq(parseCsv('Nombre;Diagnóstico\r\nAna;"Hombro\r\nderecho"\r\n'), [["Nombre", "Diagnóstico"], ["Ana", "Hombro\nderecho"]], "csv: a Windows line break inside a cell becomes a plain one");
+
+// cells from Excel
+eq([cellText(new Date(Date.UTC(1990, 5, 15))), cellText(5500009701), cellText(5215500009701), cellText(null), cellText("  Ana  ")], ["1990-06-15", "5500009701", "5215500009701", "", "Ana"], "cells: Excel dates as aaaa-mm-dd, phone numbers as digits, blanks empty, text trimmed");
+
+// table: header + numbered rows, blank rows skipped (row numbers stay the spreadsheet's)
+const table = toTable([["Nombre", "Teléfono"], ["Ana Prueba", "5500009701"], ["", " "], ["Beto Prueba", "5500009702"]]);
+eq(table.rows.map((r) => r.row), [2, 4], "table: spreadsheet row numbers (header is row 1), blank rows skipped");
+
+// headers
+const headers = mapHeaders(["Nombre completo*", "TELEFONO (WhatsApp)", "Fisioterapeuta", "F. de nacimiento", "Género", "Dirección", "Notas", "Última visita"]);
+eq(headers.columns, { full_name: 0, phone: 1, therapist: 2, sex: 4, last_visit: 7 }, "headers: accents, case, asterisks, parentheses and synonyms; any order");
+eq(headers.unknown, ["F. de nacimiento", "Dirección", "Notas"], "headers: columns we don't use are listed");
+eq(headers.missing, [], "headers: nothing required missing");
+eq(mapHeaders(["Paciente", "Celular", "Correo electrónico"]).missing, ["Terapeuta"], "headers: a missing required column is named");
+eq(mapHeaders(["Nombre", "Teléfono", "Terapeuta", "Celular"]).duplicated, ["Celular"], "headers: two columns for the same field are flagged");
+eq(mapHeaders(["Nombre", "WhatsApp", "Terapeuta", "Fecha de nacimiento", "Sexo", "Email", "Diagnóstico", "Médico que refiere", "Primera visita", "Ultima cita"]).columns, { full_name: 0, phone: 1, therapist: 2, dob: 3, sex: 4, email: 5, diagnosis: 6, referring_doctor: 7, first_visit: 8, last_visit: 9 }, "headers: every field");
+
+// values
+const TODAY = "2026-12-05";
+eq(parseDate("15/06/1990", "birth", TODAY), { ok: true, value: "1990-06-15" }, "date: dd/mm/aaaa");
+eq(parseDate("5-6-1990", "birth", TODAY), { ok: true, value: "1990-06-05" }, "date: d-m-aaaa");
+eq(parseDate("15.06.1990", "birth", TODAY), { ok: true, value: "1990-06-15" }, "date: dots");
+eq(parseDate("1990-06-15", "birth", TODAY), { ok: true, value: "1990-06-15" }, "date: aaaa-mm-dd (and Excel date cells)");
+eq(parseDate("06/15/1990", "birth", TODAY), { ok: false, error: "«06/15/1990»: ¿mes y día al revés? Usa dd/mm/aaaa." }, "date: never flipped from mm/dd");
+eq(parseDate("15/06/90", "birth", TODAY), { ok: false, error: "«15/06/90»: escribe el año con 4 dígitos." }, "date: two-digit year refused");
+eq(parseDate("31/02/2020", "visit", TODAY), { ok: false, error: "«31/02/2020» no es una fecha. Usa dd/mm/aaaa." }, "date: impossible date");
+eq(parseDate("6/12/2026", "visit", TODAY), { ok: false, error: "«6/12/2026» es una fecha futura." }, "date: future visit");
+eq(parseDate("2030-01-01", "birth", TODAY), { ok: false, error: "«01/01/2030» es una fecha futura." }, "date: an Excel date cell is shown as the coordinator sees it (dd/mm/aaaa)");
+eq(parseDate("5/12/2026", "visit", TODAY), { ok: true, value: "2026-12-05" }, "date: today is fine");
+eq(parseDate("01/01/1900", "birth", TODAY), { ok: false, error: "«01/01/1900»: más de 120 años." }, "date: birth over 120 years ago");
+eq(parseDate("45425", "visit", TODAY), { ok: false, error: "«45425» no es una fecha. Usa dd/mm/aaaa." }, "date: a bare number is not guessed");
+eq(visitTimestamp("2026-11-28"), "2026-11-28T06:00:00.000Z", "date: visits at 00:00 clinic time");
+eq([parseSex("F"), parseSex("mujer"), parseSex("Masculino"), parseSex("otro"), parseSex("")], [{ ok: true, value: "female" }, { ok: true, value: "female" }, { ok: true, value: "male" }, { ok: true, value: "other" }, { ok: true, value: null }], "sexo: F / M / Otro and words");
+eq(parseSex("H"), { ok: false, error: "Sexo «H»: escribe F, M u Otro." }, "sexo: anything else refused (never guessed)");
+
+// therapist
+type ImportStaffT = Parameters<typeof matchTherapist>[1][number];
+const iStaff: ImportStaffT[] = [
+  { id: ANA, full_name: "Ana Torres", role: "therapist", active: true, email: "ana@clinica.mx" },
+  { id: LUIS, full_name: "Luis Báez", role: "therapist", active: true, email: "luis@clinica.mx" },
+  { id: OLD, full_name: "Olga Vieja", role: "therapist", active: false, email: null },
+  { id: COORD, full_name: "Carla Recepción", role: "coordinator", active: true, email: "carla@clinica.mx" },
+];
+eq(matchTherapist("luis baez", iStaff), { ok: true, id: LUIS, name: "Luis Báez" }, "therapist: by name, accents and case ignored");
+eq(matchTherapist("ANA@clinica.mx", iStaff), { ok: true, id: ANA, name: "Ana Torres" }, "therapist: by email");
+eq(matchTherapist("Carla Recepción", iStaff), { ok: false, error: "«Carla Recepción» es de Coordinación: no lleva pacientes. Escribe a quien atiende al paciente." }, "therapist: a coordinator refused");
+eq(matchTherapist("Olga Vieja", iStaff), { ok: false, error: "«Olga Vieja» está fuera del equipo. Escribe a alguien que siga en Equipo." }, "therapist: someone who left refused");
+eq(matchTherapist("Ana", iStaff), { ok: false, error: "No hay nadie en el equipo llamado «Ana». Escríbelo como aparece en Equipo, o usa su correo." }, "therapist: unknown (a first name alone isn't guessed)");
+eq(matchTherapist("Ana Torres", [...iStaff, { id: "x", full_name: "Ana Torres", role: "therapist", active: true, email: null }]), { ok: false, error: "Hay dos personas llamadas «Ana Torres»: usa su correo." }, "therapist: same name twice");
+eq(matchTherapist("Olga Vieja", [...iStaff, { id: "y", full_name: "Olga Vieja", role: "therapist", active: true, email: null }]), { ok: true, id: "y", name: "Olga Vieja" }, "therapist: the active one wins over someone who left");
+
+// rows
+const CL = "c0000000-0000-4000-8000-000000000001";
+const cols = mapHeaders(["Nombre", "Teléfono", "Terapeuta", "Fecha de nacimiento", "Sexo", "Correo", "Diagnóstico", "Médico que refiere", "Primera visita", "Última visita"]).columns;
+const r = (row: number, cells: string[]) => ({ row, cells });
+const checked = checkRows({
+  rows: [
+    r(2, ["Paciente Importado Uno", "55 0000 9701", "Ana Torres", "15/06/1990", "F", "uno@example.com", "Lumbalgia", "Dr. Ejemplo", "01/11/2026", "28/11/2026"]),
+    r(3, ["", "5500009702", "Ana Torres", "", "", "", "", "", "", ""]),
+    r(4, ["Paciente Importado Tres", "123", "Ana Torres", "", "", "", "", "", "", ""]),
+    r(5, ["Paciente Importado Cuatro", "5500001201", "Ana Torres", "", "", "", "", "", "", ""]),
+    r(6, ["Paciente Importado Cinco", "5500009999", "Ana Torres", "", "", "", "", "", "", ""]),
+    r(7, ["Paciente Importado Seis", "55 0000 9701", "Luis Báez", "", "", "", "", "", "", ""]),
+    r(8, ["Rosa Díaz Prueba", "5500009708", "Luis Báez", "", "", "", "", "", "", ""]),
+    r(9, ["Mateo Baja Prueba", "5500009709", "Luis Báez", "", "", "", "", "", "", ""]),
+    r(10, ["Juan Pérez Prueba", "5500009710", "Luis Báez", "", "", "", "", "", "", ""]),
+    r(11, ["Paciente Importado Once", "5500009711", "Nadie Conocido", "31/02/2020", "H", "mal@", "", "", "28/11/2026", "01/11/2026"]),
+    r(12, ["juan perez prueba", "5500009712", "Ana Torres", "", "", "", "", "", "", ""]),
+    r(13, ["Paciente Importado Uno", "5500009713", "Ana Torres", "", "", "", "", "", "", ""]),
+  ],
+  columns: cols,
+  staff: iStaff,
+  owners: [
+    { kind: "staff", phone: "+5215500001201", full_name: "Ana Torres", clinic_id: CL },
+    { kind: "patient", phone: "+525500009999", full_name: "Nombre Ajeno", clinic_id: "other-clinic", status: "active", therapist: null },
+    { kind: "patient", phone: "+5215500009708", full_name: "Rosa Díaz Prueba", clinic_id: CL, status: "active", therapist: "Luis Báez" },
+    { kind: "patient", phone: "+5215500009709", full_name: "Mateo Baja Prueba", clinic_id: CL, status: "discharged", therapist: "Luis Báez" },
+  ],
+  clinicNames: [{ full_name: "Juan Pérez Prueba", phone: "+5215500009000" }],
+  clinicId: CL,
+  today: TODAY,
+});
+const by = (row: number) => checked.find((c) => c.row === row)!;
+eq(by(2).status, "new", "row: a good row is new");
+eq(by(2).insert, { full_name: "Paciente Importado Uno", phone: "+5215500009701", assigned_therapist_id: ANA, dob: "1990-06-15", sex: "female", email: "uno@example.com", diagnosis: "Lumbalgia", referring_doctor: "Dr. Ejemplo", first_visit_at: "2026-11-01T06:00:00.000Z", last_visit_at: "2026-11-28T06:00:00.000Z" }, "row: insert values normalised");
+eq([by(2).name, by(2).phone, by(2).therapist], ["Paciente Importado Uno", "+52 55 0000 9701", "Ana Torres"], "row: what the preview shows");
+eq([by(3).status, by(3).detail], ["error", "Falta el nombre."], "row: missing name");
+eq([by(4).status, by(4).detail], ["error", "«123» no es un celular: escribe 10 dígitos, por ejemplo 55 1234 5678."], "row: bad phone");
+eq([by(5).status, by(5).detail], ["error", "Ese teléfono es de Ana Torres, del equipo."], "row: a staff member's phone");
+eq([by(6).status, by(6).detail], ["error", "Ese teléfono ya está registrado en Bitácora con otra persona."], "row: another clinic's patient, never named (and +52 without the 1 still matches)");
+eq([by(7).status, by(7).detail], ["error", "Teléfono repetido: ya está en la fila 2."], "row: phone repeated in the file");
+eq([by(8).status, by(8).detail, by(8).insert], ["existing", "Ya está en Bitácora como Rosa Díaz Prueba, con Luis Báez. No se cambia nada.", null], "row: same phone in this clinic → skipped, never overwritten");
+eq([by(9).status, by(9).detail], ["existing", "Ya está en Bitácora como Mateo Baja Prueba, dado de baja. Si volvió, regístralo por WhatsApp con «Nuevo paciente»."], "row: a discharged patient → how to bring them back");
+eq([by(10).status, by(10).detail], ["duplicate", "Ya existe «Juan Pérez Prueba» con otro teléfono (+52 55 0000 9000)."], "row: same name, other phone → possible duplicate");
+eq(by(10).insert?.phone, "+5215500009710", "row: a possible duplicate can still be created (if ticked)");
+eq([by(11).status, by(11).detail], ["error", "No hay nadie en el equipo llamado «Nadie Conocido». Escríbelo como aparece en Equipo, o usa su correo. «31/02/2020» no es una fecha. Usa dd/mm/aaaa. Sexo «H»: escribe F, M u Otro. Correo «mal@» no válido, por ejemplo nombre@correo.com. La primera visita es después de la última."], "row: every problem of a row in one detail");
+eq([by(12).status, by(12).detail], ["duplicate", "Ya existe «Juan Pérez Prueba» con otro teléfono (+52 55 0000 9000)."], "row: name match ignores case and accents");
+eq([by(13).status, by(13).detail], ["duplicate", "Mismo nombre que la fila 2, con otro teléfono."], "row: same name as an earlier row of the file");
+
+// counts and texts
+eq(importCounts(checked), { total: 12, new: 1, existing: 2, duplicate: 3, error: 6 }, "counts");
+eq([importButtonText(142), importButtonText(1), importButtonText(0)], ["Importar 142 pacientes", "Importar 1 paciente", "Nada que importar"], "button text");
+eq(resultSummary([{ therapist: "Luis Báez" }, { therapist: "Ana Torres" }, { therapist: "Luis Báez" }]), { title: "Listo: 3 pacientes importados.", perTherapist: "Luis Báez 2 · Ana Torres 1" }, "result: per therapist, most first");
+eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente importado.", "result: singular");
+{
+  const t = mapHeaders(TEMPLATE_HEADER);
+  eq([Object.keys(t.columns).length, t.unknown, t.missing, t.duplicated], [10, [], [], []], "headers: the template's own titles all map");
+}
+
+// Review fixes (5 Dec): surnames, slim rows, strict phones, mm/dd columns, error hints.
+{
+  const h = mapHeaders(["Nombre(s)", "Apellido paterno", "Apellido materno", "Celular", "Terapeuta"]);
+  eq([h.columns, h.unknown], [{ full_name: 0, paternal: 1, maternal: 2, phone: 3, therapist: 4 }, []], "headers: surname columns (common in Mexico) are recognised");
+  eq(mapHeaders(["Nombres", "Apellidos", "Teléfono", "Terapeuta"]).columns, { full_name: 0, paternal: 1, phone: 2, therapist: 3 }, "headers: «Apellidos» in one column");
+  const sur = checkRows({
+    rows: [r(2, ["María", "López", "Ruiz", "5500009721", "Ana Torres"]), r(3, ["Pedro", "Soto", "", "5500009722", "Ana Torres"])],
+    columns: h.columns,
+    staff: iStaff,
+    owners: [],
+    clinicNames: [],
+    clinicId: CL,
+    today: TODAY,
+  });
+  eq([sur[0].name, sur[0].insert?.full_name, sur[1].name], ["María López Ruiz", "María López Ruiz", "Pedro Soto"], "row: name and surnames joined");
+
+  // Only the columns we use go back to the browser, cells clipped (long ones still get their error).
+  const slim = slimTable({
+    header: ["Nombre", "Dirección", "Teléfono", "Terapeuta", "Diagnóstico"],
+    rows: [r(2, ["Ana Prueba", "Calle 1", "5500009701", "Ana Torres", "x".repeat(5000)])],
+  });
+  eq(
+    [slim.header, slim.unknown, slim.rows[0].cells.map((c) => c.length)],
+    [["Nombre", "Teléfono", "Terapeuta", "Diagnóstico"], ["Dirección"], [10, 10, 10, 1001]],
+    "slim: unused columns dropped, cells clipped",
+  );
+
+  // Phones: never turned into another valid number.
+  eq(
+    ["55 1234 5678", "+52 55 1234 5678", "52 1 55 1234 5678", "5215512345678", "+1 555 123 4567"].map(importPhone),
+    ["+5215512345678", "+5215512345678", "+5215512345678", "+5215512345678", "+15551234567"],
+    "phone: Mexican forms and a foreign number written with +",
+  );
+  eq(["52 1 55 1234 567", "1 55 1234 5678", "55 1234 56789", "123"].map(importPhone), [null, null, null, null], "phone: a missing or extra digit is refused, not reinterpreted");
+
+  // A date column that is clearly mm/dd: its ambiguous dates aren't read as dd/mm.
+  const vc = mapHeaders(["Nombre", "Teléfono", "Terapeuta", "Primera visita"]).columns;
+  const md = checkRows({
+    rows: [
+      r(2, ["Paciente Importado A", "5500009731", "Ana Torres", "05/13/2024"]),
+      r(3, ["Paciente Importado B", "5500009732", "Ana Torres", "06/05/2024"]),
+      r(4, ["Paciente Importado C", "5500009733", "Ana Torres", "07/07/2024"]),
+    ],
+    columns: vc,
+    staff: iStaff,
+    owners: [],
+    clinicNames: [],
+    clinicId: CL,
+    today: TODAY,
+  });
+  eq(
+    [md[1].status, md[1].detail],
+    ["error", "«06/05/2024»: esta columna tiene fechas en mm/dd, como «05/13/2024». Usa dd/mm/aaaa en toda la columna."],
+    "date: ambiguous dates in an mm/dd column refused",
+  );
+  eq(md[2].status, "new", "date: the same day and month can't be read wrong");
+
+  // Bad phone and no therapist: both said at once. Staff wins over a patient with the same phone.
+  const two = checkRows({
+    rows: [r(2, ["Paciente Importado D", "123", "", "", "", "", "", "", "", ""]), r(3, ["Paciente Importado E", "5500001201", "Ana Torres", "", "", "", "", "", "", ""])],
+    columns: cols,
+    staff: iStaff,
+    owners: [
+      { kind: "patient", phone: "+5215500001201", full_name: "Otra Persona", clinic_id: CL, status: "active", therapist: null },
+      { kind: "staff", phone: "+5215500001201", full_name: "Ana Torres", clinic_id: CL },
+    ],
+    clinicNames: [],
+    clinicId: CL,
+    today: TODAY,
+  });
+  eq(two[0].detail, "«123» no es un celular: escribe 10 dígitos, por ejemplo 55 1234 5678. Falta el terapeuta.", "row: bad phone and missing therapist together");
+  eq(two[1].detail, "Ese teléfono es de Ana Torres, del equipo.", "row: a staff phone wins over a patient with it");
+}
+
+// The uploaded file: kind by content (a renamed file isn't trusted), zip size before unzipping.
+{
+  const bytes = (...b: number[]) => new Uint8Array(b);
+  eq(fileKind("pacientes.xlsx", bytes(0x50, 0x4b, 0x03, 0x04, 0)), "xlsx", "file: .xlsx by its zip signature");
+  eq(fileKind("lista.csv", bytes(0x50, 0x4b, 0x03, 0x04, 0)), "xlsx", "file: an Excel file renamed .csv is still read as Excel");
+  eq(fileKind("viejo.xls", bytes(0xd0, 0xcf, 0x11, 0xe0, 0xa1)), "xls", "file: old Excel (.xls) recognised");
+  eq(fileKind("lista.CSV", new TextEncoder().encode("Nombre,Teléfono")), "csv", "file: .csv by name");
+  eq(fileKind("lista.txt", new TextEncoder().encode("Nombre\tTeléfono")), "csv", "file: .txt (Excel's tab text) read as CSV");
+  eq(fileKind("foto.jpg", bytes(0xff, 0xd8, 0xff)), null, "file: anything else refused");
+
+  // A zip's central directory: one 46-byte record per entry, then the 22-byte end record.
+  const zip = (sizes: number[]) => {
+    const records = sizes.map((size, i) => {
+      const name = new TextEncoder().encode(`f${i}.xml`);
+      const r = new Uint8Array(46 + name.length);
+      const v = new DataView(r.buffer);
+      v.setUint32(0, 0x02014b50, true);
+      v.setUint32(24, size, true);
+      v.setUint16(28, name.length, true);
+      r.set(name, 46);
+      return r;
+    });
+    const cdSize = records.reduce((s, r) => s + r.length, 0);
+    const prefix = 30;
+    const out = new Uint8Array(prefix + cdSize + 22);
+    let at = prefix;
+    for (const r of records) {
+      out.set(r, at);
+      at += r.length;
+    }
+    const v = new DataView(out.buffer);
+    v.setUint32(at, 0x06054b50, true);
+    v.setUint16(at + 8, sizes.length, true);
+    v.setUint16(at + 10, sizes.length, true);
+    v.setUint32(at + 12, cdSize, true);
+    v.setUint32(at + 16, prefix, true);
+    return out;
+  };
+  eq(zipUncompressedSize(zip([1000, 2500])), 3500, "zip: sizes added before unzipping");
+  eq(zipUncompressedSize(zip([0xffffffff])), Infinity, "zip: a zip64 size counts as too big");
+  eq(zipUncompressedSize(bytes(1, 2, 3)), null, "zip: not a zip");
+
+  const table = (header: string[], n: number) => ({ header, rows: Array.from({ length: n }, (_, i) => ({ row: i + 2, cells: ["x"] })) });
+  const head = ["Nombre", "Teléfono", "Terapeuta"];
+  eq(tableError(table(head, 3)), null, "table: fine");
+  eq(tableError(table(head, 0)), "El archivo no tiene pacientes debajo de los títulos.", "table: no rows");
+  eq(tableError(table(head, 1001)), "El archivo tiene 1,001 pacientes: el máximo es 1,000 por archivo. Divídelo en dos.", "table: too many rows");
+  eq(
+    tableError(table(["Nombre", "Celular"], 2)),
+    "Falta la columna «Terapeuta». La primera fila deben ser los títulos: descarga la plantilla para ver cómo.",
+    "table: a missing required column is named",
+  );
+  eq(
+    tableError(table(["Paciente", "Dirección"], 2)),
+    "Faltan las columnas «Teléfono (WhatsApp)» y «Terapeuta». La primera fila deben ser los títulos: descarga la plantilla para ver cómo.",
+    "table: two missing columns",
+  );
+  eq(tableError(table([...head, "Celular"], 2)), "La columna «Celular» repite «Teléfono (WhatsApp)»: deja solo una.", "table: the same column twice");
+}
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
