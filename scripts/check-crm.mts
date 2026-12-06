@@ -52,6 +52,22 @@ import { ageOn, buildTimeline, capExerciseLogs, evaluationView, formatClinicDate
 import { buildPrintRecord, printRange, rangeBounds } from "../app/(crm)/_lib/print-record.ts";
 import { painChart, painSeries, planView } from "../app/(crm)/_lib/patient-trends.ts";
 import { addendumText, canAddAddendum, sameAddendum, ADDENDUM_MAX } from "../app/(crm)/_lib/addendum-logic.ts";
+import {
+  buildPendingView,
+  missingItems,
+  parseSelection,
+  pendingHref,
+  pendingParams,
+  reassignButton,
+  reassignPlan,
+  reassignText,
+  recentlyWelcomed,
+  WELCOME_RESEND_DAYS,
+  welcomeButton,
+  welcomeSummary,
+  WELCOME_MAX,
+  type PendingPatient,
+} from "../app/(crm)/_lib/pending-logic.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -1140,6 +1156,148 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
   eq(addendumText("a\n \n \n \nb"), { ok: true, text: "a\n\nb" }, "addendum: blank lines with spaces collapse too");
   const once = addendumText("  Uno\r\n\r\n\r\n  dos  ");
   eq(once.ok && addendumText(once.text), once, "addendum: normalising twice changes nothing (what was reviewed is what is saved)");
+}
+
+// ---------------------------------------------------------------- Pendientes (onboarding screen 3)
+{
+  const pp = (over: Partial<PendingPatient> & { id: string; full_name: string }): PendingPatient => ({
+    phone: "+5215500009001",
+    intake_reason: null,
+    assigned_therapist_id: ANA,
+    status: "active",
+    last_visit_at: null,
+    consent_at: "2026-11-20T16:00:00Z",
+    sessions: [{ count: 1 }],
+    initial_evaluations: [{ count: 1 }],
+    ...over,
+  });
+  const P1 = "a0000000-0000-4000-8000-000000000001";
+  const P2 = "a0000000-0000-4000-8000-000000000002";
+  const P3 = "a0000000-0000-4000-8000-000000000003";
+  const byId = new Map(staff.map((s) => [s.id, s]));
+
+  // The five items, exactly as the onboarding spec defines them.
+  eq(missingItems(pp({ id: P1, full_name: "Completa" }), byId), [], "pendientes: nothing missing");
+  eq(
+    missingItems(pp({ id: P1, full_name: "Nueva", assigned_therapist_id: null, phone: null, consent_at: null, sessions: [{ count: 0 }], initial_evaluations: [{ count: 0 }] }), byId),
+    ["therapist", "phone", "consent", "evaluation", "note"],
+    "pendientes: an empty import misses all five, in column order",
+  );
+  eq(missingItems(pp({ id: P1, full_name: "X", assigned_therapist_id: OLD }), byId), ["therapist"], "pendientes: a therapist out of the team counts as missing");
+  eq(missingItems(pp({ id: P1, full_name: "X", assigned_therapist_id: COORD }), byId), ["therapist"], "pendientes: a coordinator is not a therapist");
+  eq(missingItems(pp({ id: P1, full_name: "X", assigned_therapist_id: "99999999-9999-4999-8999-999999999999" }), byId), ["therapist"], "pendientes: an unknown therapist counts as missing");
+  eq(missingItems(pp({ id: P1, full_name: "X", sessions: null, initial_evaluations: [] }), byId), ["evaluation", "note"], "pendientes: no embedded count reads as none");
+
+  // The address: everyone by default (an onboarding screen), unknown values fall back.
+  eq(pendingParams({}, activeTherapistIds), { q: "", therapist: "all", missing: null, all: false }, "pendientes: default view");
+  eq(
+    pendingParams({ q: " lucía ", terapeuta: LUIS, falta: "aviso", ver: "todos" }, activeTherapistIds),
+    { q: "lucía", therapist: LUIS, missing: "consent", all: true },
+    "pendientes: params read",
+  );
+  eq(pendingParams({ terapeuta: OLD, falta: "nada" }, activeTherapistIds), { q: "", therapist: "all", missing: null, all: false }, "pendientes: unknown therapist and item fall back");
+  eq(pendingParams({ terapeuta: "sin" }, activeTherapistIds).therapist, "none", "pendientes: unassigned filter");
+  eq(pendingHref({ q: "", therapist: "all", missing: null, all: false }), "/pacientes/pendientes", "pendientes: default address is plain");
+  eq(pendingHref({ q: "ana", therapist: "none", missing: "evaluation", all: true }), "/pacientes/pendientes?q=ana&terapeuta=sin&falta=valoracion&ver=todos", "pendientes: address round trip");
+  const back = pendingParams(Object.fromEntries(new URL(`http://x${pendingHref({ q: "a b", therapist: LUIS, missing: "note", all: false })}`).searchParams), activeTherapistIds);
+  eq(back, { q: "a b", therapist: LUIS, missing: "note", all: false }, "pendientes: href parses back to the same view");
+
+  const list: PendingPatient[] = [
+    pp({ id: P1, full_name: "Lucía Prueba", consent_at: null, initial_evaluations: [{ count: 0 }], sessions: [{ count: 0 }], last_visit_at: "2026-11-28T16:00:00Z" }),
+    pp({ id: P2, full_name: "Pedro Sintético", assigned_therapist_id: null, initial_evaluations: [{ count: 0 }], sessions: [{ count: 0 }] }),
+    pp({ id: P3, full_name: "Carla Completa", assigned_therapist_id: LUIS }),
+    pp({ id: "p-demo", full_name: "Demo Práctica AT", intake_reason: DEMO_REASON, consent_at: null }),
+    pp({ id: "p-baja", full_name: "Beto Baja", status: "discharged", consent_at: null }),
+    pp({ id: "p-old", full_name: "Óscar Huérfano", assigned_therapist_id: OLD, phone: null, last_visit_at: "2026-12-01T16:00:00Z" }),
+  ];
+  const base = { patients: list, staff, truncated: false };
+  const view = buildPendingView({ ...base, params: pendingParams({}, activeTherapistIds) });
+  eq(view.rows.map((r) => r.name), ["Lucía Prueba", "Pedro Sintético", "Óscar Huérfano"], "pendientes: only active, non-practice patients with something missing; most missing first, then last visit");
+  eq(view.counts, { therapist: 2, phone: 1, consent: 1, evaluation: 2, note: 2 }, "pendientes: counts per item");
+  eq([view.withPending, view.totalActive], [3, 4], "pendientes: 3 of 4 active patients have something missing");
+  const lucia = view.rows[0];
+  eq(
+    { therapist: lucia.therapist, expected: lucia.expected, done: lucia.done, missingText: lucia.missingText, canWelcome: lucia.canWelcome, href: lucia.href },
+    { therapist: "Ana Torres", expected: ANA, done: { therapist: true, phone: true, consent: false, evaluation: false, note: false }, missingText: "Falta: aviso de privacidad, valoración, nota", canWelcome: true, href: `/pacientes/${P1}` },
+    "pendientes: a row",
+  );
+  const oscar = view.rows[2];
+  eq([oscar.therapist, oscar.expected, oscar.phone, oscar.canWelcome], ["Olga Vieja (fuera del equipo)", OLD, null, false], "pendientes: out-of-team therapist shown, expected kept for compare-and-set; no phone, no welcome");
+  eq(view.rows[1].therapist, "Sin asignar", "pendientes: unassigned label");
+
+  const all = buildPendingView({ ...base, params: pendingParams({ ver: "todos" }, activeTherapistIds) });
+  eq(all.rows.map((r) => [r.name, r.missingText]), [["Lucía Prueba", "Falta: aviso de privacidad, valoración, nota"], ["Pedro Sintético", "Falta: terapeuta, valoración, nota"], ["Óscar Huérfano", "Falta: terapeuta, teléfono"], ["Carla Completa", "✓ Completo"]], "pendientes: 'Ver todos' adds the complete ones last");
+  const consentOnly = buildPendingView({ ...base, params: pendingParams({ falta: "aviso" }, activeTherapistIds) });
+  eq(consentOnly.rows.map((r) => r.name), ["Lucía Prueba"], "pendientes: filter by one item");
+  eq(consentOnly.counts, view.counts, "pendientes: the counts ignore the item filter (they are the filter's choices)");
+  eq(
+    consentOnly.filters.map((f) => [f.label, f.count, f.current, f.href]),
+    [
+      ["Sin terapeuta", 2, false, "/pacientes/pendientes?falta=terapeuta"],
+      ["Sin teléfono", 1, false, "/pacientes/pendientes?falta=telefono"],
+      ["Sin aviso de privacidad", 1, true, "/pacientes/pendientes?falta=aviso"],
+      ["Sin valoración", 2, false, "/pacientes/pendientes?falta=valoracion"],
+      ["Sin nota", 2, false, "/pacientes/pendientes?falta=nota"],
+    ],
+    "pendientes: item filters with counts and the current one marked",
+  );
+  eq(consentOnly.clearHref, "/pacientes/pendientes", "pendientes: clearing the item filter keeps the rest");
+  const luisOnly = buildPendingView({ ...base, params: pendingParams({ terapeuta: LUIS, ver: "todos" }, activeTherapistIds) });
+  eq([luisOnly.rows.map((r) => r.name), luisOnly.counts.consent], [["Carla Completa"], 0], "pendientes: the therapist filter narrows rows and counts");
+  eq(buildPendingView({ ...base, params: pendingParams({ q: "pedro" }, activeTherapistIds) }).rows.map((r) => r.name), ["Pedro Sintético"], "pendientes: search by name");
+
+  // Empty states: no active patients, nothing missing, a filter with no match.
+  eq(buildPendingView({ ...base, patients: [list[3], list[4]], params: pendingParams({}, activeTherapistIds) }).empty, { kind: "no-patients" }, "pendientes: no active patients");
+  eq(buildPendingView({ ...base, patients: [list[2]], params: pendingParams({}, activeTherapistIds) }).empty, { kind: "all-done", allHref: "/pacientes/pendientes?ver=todos" }, "pendientes: nothing missing");
+  eq(buildPendingView({ ...base, params: pendingParams({ q: "nadie" }, activeTherapistIds) }).empty, { kind: "no-match", clearHref: "/pacientes/pendientes" }, "pendientes: no match");
+  eq(view.empty, null, "pendientes: rows, no empty state");
+  eq(view.countText, "3 con pendientes de 4 activos", "pendientes: count line");
+  eq(consentOnly.countText, "1 sin aviso de privacidad de 4 activos", "pendientes: count line names the item filtered");
+  eq(all.countText, "4 activos · 3 con pendientes", "pendientes: count line when showing everyone");
+
+  // Reasignar: each selected patient comes with the therapist the page showed (compare-and-set).
+  eq(parseSelection([`${P1}:${ANA}`, `${P2}:`, `${P1}:${ANA}`]), [{ id: P1, expected: ANA }, { id: P2, expected: null }], "reassign: selection parsed, duplicates dropped");
+  eq(parseSelection(["nope:", `${P1}:x`, 7]), null, "reassign: a malformed entry refuses the whole selection");
+  eq(parseSelection([]), null, "reassign: nothing selected");
+  const sel = [
+    { id: P1, expected: ANA },
+    { id: P2, expected: null },
+    { id: P3, expected: LUIS },
+    { id: "a0000000-0000-4000-8000-000000000004", expected: OLD },
+  ];
+  eq(
+    reassignPlan(sel, ANA, activeTherapistIds),
+    { ok: true, groups: [{ expected: null, ids: [P2] }, { expected: LUIS, ids: [P3] }, { expected: OLD, ids: ["a0000000-0000-4000-8000-000000000004"] }], already: 1 },
+    "reassign: grouped by the therapist each row had; rows already with the receiver are left alone",
+  );
+  eq(reassignPlan(sel, OLD, activeTherapistIds), { ok: false, error: "Elige a un terapeuta activo." }, "reassign: only an active therapist receives");
+  eq(reassignPlan(sel, COORD, activeTherapistIds), { ok: false, error: "Elige a un terapeuta activo." }, "reassign: never a coordinator");
+  eq(reassignText({ receiver: "Ana Torres", selected: 4, moved: 3, already: 1 }), { ok: true, title: "✅ 3 pacientes pasaron a Ana Torres.", note: "1 ya era de Ana Torres." }, "reassign: result");
+  eq(reassignText({ receiver: "Ana Torres", selected: 3, moved: 1, already: 0 }), { ok: true, title: "✅ 1 paciente pasó a Ana Torres.", note: "2 ya habían cambiado de terapeuta: revisa la lista." }, "reassign: rows changed meanwhile are reported");
+  eq(reassignText({ receiver: "Ana Torres", selected: 2, moved: 0, already: 0 }), { ok: false, title: "No se pasó ningún paciente.", note: "2 ya habían cambiado de terapeuta: revisa la lista." }, "reassign: nothing moved is not a success (the selection stays)");
+  eq(reassignText({ receiver: "Ana Torres", selected: 2, moved: 0, already: 2 }), { ok: true, title: "✅ Los 2 ya eran de Ana Torres.", note: null }, "reassign: all already with the receiver is done, said plainly");
+  eq(reassignText({ receiver: "Ana Torres", selected: 1, moved: 0, already: 1 }), { ok: true, title: "✅ Ya era de Ana Torres.", note: null }, "reassign: one already with the receiver");
+  eq(reassignText({ receiver: "Ana Torres", selected: 3, moved: 0, already: 1 }), { ok: false, title: "No se pasó ningún paciente.", note: "1 ya era de Ana Torres. 2 ya habían cambiado de terapeuta: revisa la lista." }, "reassign: some already, the rest changed meanwhile");
+  eq(reassignButton(1, "Luis Báez"), "Pasar 1 paciente a Luis Báez", "reassign: button says exactly what happens");
+  eq(reassignButton(8, "Luis Báez"), "Pasar 8 pacientes a Luis Báez", "reassign: plural button");
+
+  // Enviar bienvenida: only selected patients without the notice and with a phone; at most 50.
+  eq(welcomeSummary(["sent", "sent", "already_consented", "error", "no_phone", "discharged"]), "✅ Enviada a 2. 1 ya había aceptado el aviso. 1 sin teléfono. 1 ya no está activo. No se pudo enviar a 1: intenta más tarde.", "welcome: outcomes counted");
+  eq(welcomeSummary(["sent"]), "✅ Enviada a 1.", "welcome: one sent");
+  eq(welcomeSummary(["sent", "already_sent", "already_sent"]), "✅ Enviada a 1. 2 ya la recibieron en los últimos 30 días.", "welcome: recently welcomed are not sent again");
+  eq(welcomeSummary(["already_sent"]), "1 ya la recibió en los últimos 30 días.", "welcome: one recently welcomed");
+  const SID = "HX0000000000000000000000000000test";
+  eq(
+    [...recentlyWelcomed([{ phone: "+5215500009001", body: `[template ${SID}] {"1":"Ana"}` }, { phone: "+5215500009002", body: "[template HXother] {}" }, { phone: "+5215500009003", body: "hola" }, { phone: "+5215500009004", body: null }], SID)],
+    ["+5215500009001"],
+    "welcome: only this template's sends count as welcomed",
+  );
+  eq(WELCOME_RESEND_DAYS, 30, "welcome: not sent again within 30 days");
+  eq(welcomeSummary(["no_template", "no_template"]), "Falta aprobar la plantilla de bienvenida.", "welcome: no template");
+  eq(welcomeSummary(["error"]), "No se pudo enviar a 1: intenta más tarde.", "welcome: none sent");
+  eq(welcomeButton(12), "Enviar bienvenida a 12", "welcome: button");
+  eq(welcomeButton(0), "Enviar bienvenida", "welcome: no count when nobody selected needs it");
+  eq(WELCOME_MAX, 50, "welcome: at most 50 per click");
 }
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

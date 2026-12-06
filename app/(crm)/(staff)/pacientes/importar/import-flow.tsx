@@ -291,7 +291,10 @@ function Done({ state, action }: { state: Extract<ImportState, { step: "done" }>
         clínica: ahí aceptan el aviso de privacidad y eligen sus recordatorios.
       </p>
       <form action={action} className="mt-5 flex flex-wrap gap-3">
-        <Link href="/pacientes" className={primary}>
+        <Link href="/pacientes/pendientes" className={primary}>
+          Ver pendientes
+        </Link>
+        <Link href="/pacientes" className={secondary}>
           Ver pacientes
         </Link>
         <button type="submit" name="intent" value="reset" className={secondary}>
