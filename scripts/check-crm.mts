@@ -68,6 +68,8 @@ import {
   WELCOME_MAX,
   type PendingPatient,
 } from "../app/(crm)/_lib/pending-logic.ts";
+import { askHistory, askQuestion, canAsk, crmText, handoffFor, isUuid, richLines, ASK_MAX } from "../app/(crm)/_lib/brief-logic.ts";
+import { AI_FAILED, NOTHING_CONFIRMED } from "../lib/agents/therapist/handoff-format.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -1298,6 +1300,54 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
   eq(welcomeButton(12), "Enviar bienvenida a 12", "welcome: button");
   eq(welcomeButton(0), "Enviar bienvenida", "welcome: no count when nobody selected needs it");
   eq(WELCOME_MAX, 50, "welcome: at most 50 per click");
+}
+// ---------------------------------------------------------------- handoff page and ask box (C-9, C-10)
+{
+  // WhatsApp formatting, rendered: *bold* segments, "• " bullets, blank lines between blocks.
+  eq(
+    richLines("🔄 *Traspaso · Lucía*\nDx: esguince\n\n📖 *Evolución:*\n• Dolor de 7 a 3 (12 nov; 26 nov)"),
+    [
+      { kind: "text", parts: [{ text: "🔄 ", bold: false }, { text: "Traspaso · Lucía", bold: true }] },
+      { kind: "text", parts: [{ text: "Dx: esguince", bold: false }] },
+      { kind: "gap", parts: [] },
+      { kind: "text", parts: [{ text: "📖 ", bold: false }, { text: "Evolución:", bold: true }] },
+      { kind: "bullet", parts: [{ text: "Dolor de 7 a 3 (12 nov; 26 nov)", bold: false }] },
+    ],
+    "brief: bold, bullets and gaps",
+  );
+  eq(richLines("2 * 3 = 6"), [{ kind: "text", parts: [{ text: "2 * 3 = 6", bold: false }] }], "brief: a lone asterisk stays as typed");
+  eq(richLines("a\n\n\n\nb").map((l) => l.kind), ["text", "gap", "text"], "brief: several blank lines are one gap");
+  eq(
+    crmText("No pude redactar la evolución; usa 💬 para preguntar."),
+    "No pude redactar la evolución; usa «Pregunta sobre este paciente» en su página.",
+    "brief: the WhatsApp-only hint becomes the CRM's",
+  );
+  eq(askQuestion("  ¿Cómo va el dolor?  "), { ok: true, text: "¿Cómo va el dolor?" }, "ask: question trimmed");
+  eq(askQuestion(" "), { ok: false, error: "Escribe una pregunta." }, "ask: empty refused");
+  eq(askQuestion(42), { ok: false, error: "Escribe una pregunta." }, "ask: missing refused");
+  eq(askQuestion("x".repeat(ASK_MAX + 1)), { ok: false, error: "La pregunta es muy larga: máximo 500 caracteres." }, "ask: too long refused");
+  eq(
+    askHistory(JSON.stringify([{ q: "uno", a: "A1" }, { q: "dos", a: "A2" }, { q: "tres", a: "A3" }, { q: "cuatro", a: "A4" }])),
+    [{ q: "dos", a: "A2" }, { q: "tres", a: "A3" }, { q: "cuatro", a: "A4" }],
+    "ask: the last 3 turns are the context",
+  );
+  const capped = askHistory(JSON.stringify([{ q: "x".repeat(400), a: "y".repeat(700) }]));
+  eq([capped[0].q.length, capped[0].a.length], [300, 600], "ask: turns are capped as on WhatsApp");
+  eq(askHistory("not json"), [], "ask: a broken history is ignored");
+  eq(askHistory(JSON.stringify([{ q: 1 }, "x", { q: "ok", a: "bien" }])), [{ q: "ok", a: "bien" }], "ask: malformed turns dropped");
+  eq(askHistory(null), [], "ask: no history");
+  eq([canAsk({ role: "therapist" }), canAsk({ role: "coordinator" })], [true, false], "ask: therapists only");
+  eq(richLines("2 * 3 * 4"), [{ kind: "text", parts: [{ text: "2 * 3 * 4", bold: false }] }], "brief: asterisks with spaces are not bold (as WhatsApp)");
+  eq(richLines("*a* y *b c*").map((l) => l.parts.filter((p) => p.bold).map((p) => p.text)), [["a", "b c"]], "brief: several bold segments");
+  // Person 1's texts, imported, so a change there is caught here.
+  eq([crmText(AI_FAILED).includes("💬"), crmText(NOTHING_CONFIRMED).includes("💬")], [false, false], "brief: no WhatsApp-only hint left in the handoff's fallbacks");
+  eq(crmText(NOTHING_CONFIRMED).endsWith("usa «Pregunta sobre este paciente» en su página."), true, "brief: the fallback points to the CRM's ask box");
+  eq(askQuestion("¿Y la\n\trodilla?"), { ok: true, text: "¿Y la rodilla?" }, "ask: line breaks and tabs collapse");
+  eq(askHistory(JSON.stringify({ q: "a", a: "b" })), [], "ask: a history that is not a list is ignored");
+  eq(askHistory(JSON.stringify([{ q: "", a: "b" }, { q: "ok", a: "" }])), [], "ask: empty turns dropped");
+  eq([isUuid("633361ca-2ad8-46c4-9d73-71e9261dc220"), isUuid("-".repeat(36)), isUuid(7)], [true, false, false], "ids: strict UUID");
+  const guarded = { timeline: [], worked: [], precautions: [], openQuestions: ["¿Se descartó lesión?"] };
+  eq([handoffFor(guarded, { role: "therapist" })?.openQuestions.length, handoffFor(guarded, { role: "coordinator" })?.openQuestions.length, handoffFor(null, { role: "coordinator" })], [1, 0, null], "handoff: the AI's open questions (an opinion) are for therapists only");
 }
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

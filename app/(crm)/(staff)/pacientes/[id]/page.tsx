@@ -16,9 +16,11 @@ import {
   type SessionRow,
 } from "../../../_lib/patient-page";
 import { canAddAddendum } from "../../../_lib/addendum-logic";
+import { canAsk } from "../../../_lib/brief-logic";
 import { painChart, painSeries, planView, type PlanRow } from "../../../_lib/patient-trends";
 import { getStaff } from "../../../_lib/staff";
 import { crmClient } from "../../../_lib/supabase";
+import { AskBox } from "./ask-box";
 import { EvaluationSection, Timeline } from "./sections";
 import { PainSection, PlanSection } from "./trends";
 
@@ -26,6 +28,9 @@ import { PainSection, PlanSection } from "./trends";
 // the clinic, so another clinic's patient simply isn't found. Clinical rows only when confirmed;
 // draft and transcript columns are never selected. Nothing here writes.
 // Design: docs/superpowers/specs/2026-12-05-crm-patient-page-design.md
+
+// "Pregunta sobre este paciente" runs an AI call and a fact check in its server action.
+export const maxDuration = 60;
 
 export const metadata: Metadata = { title: "Paciente · Bitácora" };
 
@@ -129,12 +134,20 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
         <Link href="/pacientes" className="text-sm font-medium text-teal-700 hover:text-teal-900">
           ← Pacientes
         </Link>
-        <Link
-          href={`/pacientes/${id}/imprimir`}
-          className="rounded-lg border border-teal-700 px-3 py-1.5 text-sm font-medium text-teal-800 hover:bg-teal-50"
-        >
-          🖨️ Imprimir / PDF
-        </Link>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Link
+            href={`/pacientes/${id}/traspaso`}
+            className="inline-flex min-h-11 items-center rounded-lg border border-teal-700 px-3 text-sm font-medium text-teal-800 hover:bg-teal-50"
+          >
+            🔄 Traspaso
+          </Link>
+          <Link
+            href={`/pacientes/${id}/imprimir`}
+            className="inline-flex min-h-11 items-center rounded-lg border border-teal-700 px-3 text-sm font-medium text-teal-800 hover:bg-teal-50"
+          >
+            🖨️ Imprimir / PDF
+          </Link>
+        </div>
       </div>
 
       <header className="mt-2">
@@ -162,6 +175,8 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
         <PlanSection plan={plan} />
         <PainSection series={pain} chart={chart} />
       </div>
+
+      {canAsk(viewer) && <AskBox patientId={id} patientName={header.name} />}
 
       <EvaluationSection evaluation={evaluation} />
 

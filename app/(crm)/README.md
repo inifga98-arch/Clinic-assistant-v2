@@ -18,7 +18,9 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
   the clinical record: therapists only, it reads the note as the logged-in user (RLS: same clinic,
   must be confirmed), validates the text again, and inserts a new
   `session_addenda` row under the id the form made at review (a retry never saves twice).
-  Confirmed notes and addenda are never updated or deleted.
+  Confirmed notes and addenda are never updated or deleted. The handoff and ask actions
+  (`(staff)/pacientes/[id]/record-actions.ts`, C-9 and C-10) read the patient as the logged-in user
+  first, then call Person 1's loaders (service role, confirmed rows only) and write nothing.
 - Every page and server action starts with `getStaff()` (`_lib/staff.ts`): no login → `/login`,
   a login without an active staff row → `/sin-acceso`. `proxy.ts` at the root only refreshes the
   session cookie and redirects logged-out visitors; it is not the security check.
@@ -44,5 +46,7 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |
 | `/pacientes/importar` | Importar pacientes (admins): .xlsx or .csv → preview → one insert |
 | `/pacientes/importar/plantilla` | the CSV template (title row only) |
-| `/pacientes/<id>` | patient page: header, home plan with this week's adherence, pain chart, newest confirmed evaluation, timeline (notes, addenda, patient logs); therapists add addenda to confirmed notes (C-8) |
+| `/pacientes/<id>` | patient page: header, home plan with this week's adherence, pain chart, newest confirmed evaluation, timeline (notes, addenda, patient logs); therapists add addenda to confirmed notes (C-8) and ask about the patient (C-10) |
+| `/pacientes/<id>/traspaso` | handoff brief (C-9): the WhatsApp handoff on a page, built when asked, printable |
+| `/pacientes/pendientes` | Pendientes (admins): what each active patient is missing, bulk Reasignar and Enviar bienvenida |
 | `/pacientes/<id>/imprimir` | PDF export (C-7): confirmed notes and evaluation in a range (`?rango=semana\|mes\|todo`, `?desde=&hasta=`), signature lines; the browser saves it as PDF |
