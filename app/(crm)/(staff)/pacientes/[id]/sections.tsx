@@ -1,4 +1,8 @@
 import type { evaluationView, Line, TimelineEntry } from "../../../_lib/patient-page";
+import { AddendumForm } from "./addendum-form";
+
+/** What a therapist needs to add an addendum (C-8); null for coordinators. */
+export type AddendumContext = { patientId: string; signer: string } | null;
 
 // The patient page's two sections. Server components: collapsing uses <details>, no JavaScript.
 
@@ -58,7 +62,7 @@ export function EvaluationSection({ evaluation }: { evaluation: ReturnType<typeo
   );
 }
 
-export function Timeline({ entries }: { entries: TimelineEntry[] }) {
+export function Timeline({ entries, addendum }: { entries: TimelineEntry[]; addendum: AddendumContext }) {
   const firstNote = entries.find((e) => e.kind === "note")?.key;
   return (
     <section aria-labelledby="historial" className="mt-8">
@@ -73,7 +77,7 @@ export function Timeline({ entries }: { entries: TimelineEntry[] }) {
         <ol className="mt-2 space-y-2">
           {entries.map((e) => (
             <li key={e.key} className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
-              {e.kind === "note" ? <Note entry={e} open={e.key === firstNote} /> : e.kind === "exercises" ? <ExerciseDay entry={e} /> : <Activity entry={e} />}
+              {e.kind === "note" ? <Note entry={e} open={e.key === firstNote} addendum={addendum} /> : e.kind === "exercises" ? <ExerciseDay entry={e} /> : <Activity entry={e} />}
             </li>
           ))}
         </ol>
@@ -86,7 +90,7 @@ function Meta({ children }: { children: React.ReactNode }) {
   return <p className="text-xs text-neutral-500">{children}</p>;
 }
 
-function Note({ entry, open }: { entry: Extract<TimelineEntry, { kind: "note" }>; open: boolean }) {
+function Note({ entry, open, addendum }: { entry: Extract<TimelineEntry, { kind: "note" }>; open: boolean; addendum: AddendumContext }) {
   return (
     <details open={open} className="group">
       {/* A summary holds phrasing content only, so spans styled as blocks rather than <p>. */}
@@ -109,9 +113,10 @@ function Note({ entry, open }: { entry: Extract<TimelineEntry, { kind: "note" }>
             <p className="text-xs text-neutral-600">
               Adenda · {a.when} · {a.therapist}
             </p>
-            <p className="mt-0.5 whitespace-pre-line text-neutral-900">{a.text}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-neutral-900 [overflow-wrap:anywhere]">{a.text}</p>
           </div>
         ))}
+        {addendum && <AddendumForm sessionId={entry.sessionId} patientId={addendum.patientId} noteWhen={entry.when} signer={addendum.signer} />}
       </div>
     </details>
   );

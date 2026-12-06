@@ -15,6 +15,7 @@ import {
   type HeaderPatient,
   type SessionRow,
 } from "../../../_lib/patient-page";
+import { canAddAddendum } from "../../../_lib/addendum-logic";
 import { painChart, painSeries, planView, type PlanRow } from "../../../_lib/patient-trends";
 import { getStaff } from "../../../_lib/staff";
 import { crmClient } from "../../../_lib/supabase";
@@ -76,7 +77,8 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
       .select("session_id, therapist_id, text, created_at, sessions!inner(patient_id, status)")
       .eq("sessions.patient_id", id)
       .eq("sessions.status", "confirmed")
-      .order("created_at", { ascending: true })
+      // Newest first, so a cap would drop the oldest; each note sorts its own addenda.
+      .order("created_at", { ascending: false })
       .limit(CAP + 1),
     // Home plans (active, superseded, ended at discharge) with their items.
     supabase
@@ -168,7 +170,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
           El historial muestra los {CAP.toLocaleString("es-MX")} registros más recientes de cada tipo.
         </p>
       )}
-      <Timeline entries={timeline} />
+      <Timeline entries={timeline} addendum={canAddAddendum(viewer) ? { patientId: id, signer: viewer.fullName } : null} />
     </main>
   );
 }
