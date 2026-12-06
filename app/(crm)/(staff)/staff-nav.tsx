@@ -5,16 +5,19 @@ import { usePathname } from "next/navigation";
 
 const LINKS = [
   { href: "/pacientes", label: "Pacientes" },
+  { href: "/pacientes/pendientes", label: "Pendientes" },
   { href: "/equipo", label: "Equipo" },
 ];
 
 /** Admins' sections, under the header. The current one is marked (and announced by screen readers). */
 export function StaffNav() {
   const path = usePathname();
+  // The most specific section wins: /pacientes/pendientes is Pendientes, not Pacientes.
+  const currentHref = LINKS.filter((l) => path === l.href || path.startsWith(`${l.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav aria-label="Secciones" className="mx-auto flex max-w-6xl gap-1 px-4">
       {LINKS.map((l) => {
-        const current = path === l.href || path.startsWith(`${l.href}/`);
+        const current = l.href === currentHref;
         return (
           <Link
             key={l.href}
