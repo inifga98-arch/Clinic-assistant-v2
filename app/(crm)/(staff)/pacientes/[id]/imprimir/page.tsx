@@ -231,7 +231,7 @@ export default async function PrintPage({
                     <p className="text-sm font-medium">
                       Adenda · {record.patientName} · {a.when}
                     </p>
-                    <p className="whitespace-pre-line text-sm">{a.text}</p>
+                    <p className="whitespace-pre-wrap text-sm">{a.text}</p>
                     <Signature signer={a.signer} />
                   </div>
                 ))}
@@ -246,7 +246,7 @@ export default async function PrintPage({
                     <p className="text-sm font-medium">
                       Adenda · {record.patientName} · {a.when} · a la nota del {a.noteWhen}
                     </p>
-                    <p className="whitespace-pre-line text-sm">{a.text}</p>
+                    <p className="whitespace-pre-wrap text-sm">{a.text}</p>
                     <Signature signer={a.signer} />
                   </div>
                 ))}

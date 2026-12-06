@@ -329,6 +329,7 @@ export type ActivityLogRow = {
 export type TimelineEntry =
   | {
       kind: "note";
+      sessionId: string;
       key: string;
       at: string;
       when: string;
@@ -358,6 +359,7 @@ export function noteEntry(s: SessionRow, addenda: AddendumRow[], who: (id: strin
   return {
     kind: "note",
     key: `note-${s.id}`,
+    sessionId: s.id,
     at: new Date(s.session_at).toISOString(),
     when: formatClinicDateTime(s.session_at),
     therapist: who(s.therapist_id),

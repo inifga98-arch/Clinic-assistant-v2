@@ -51,6 +51,7 @@ import {
 import { ageOn, buildTimeline, capExerciseLogs, evaluationView, formatClinicDateTime, headerView, PATIENT_PAGE_CAP } from "../app/(crm)/_lib/patient-page.ts";
 import { buildPrintRecord, printRange, rangeBounds } from "../app/(crm)/_lib/print-record.ts";
 import { painChart, painSeries, planView } from "../app/(crm)/_lib/patient-trends.ts";
+import { addendumText, canAddAddendum, sameAddendum, ADDENDUM_MAX } from "../app/(crm)/_lib/addendum-logic.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -1118,6 +1119,27 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
   eq(guessed.patient.map((p) => p.value), [3], "pain: a red-flag report's guessed number is not plotted");
   const both = painChart(painSeries({ sessions: [{ session_at: "2026-11-20T16:00:00Z", pain_nprs: 3 }], exerciseLogs: [{ log_date: "2026-11-20", pain_nprs: 3 }], activityLogs: [] }), { width: 360, height: 170 });
   eq(both.patient[0].x !== both.session[0].x, true, "chart: a patient point on a session's day is nudged so both show");
+}
+
+// ---------------------------------------------------------------- addenda (C-8)
+{
+  eq(addendumText("  Dolor 4/10, no 3/10.  "), { ok: true, text: "Dolor 4/10, no 3/10." }, "addendum: trimmed, kept as written");
+  eq(addendumText("Primera línea\r\n\r\n\r\n\r\nSegunda"), { ok: true, text: "Primera línea\n\nSegunda" }, "addendum: line breaks kept, long gaps collapsed");
+  eq(addendumText("   \n  "), { ok: false, error: "Escribe la adenda." }, "addendum: empty is refused");
+  eq(addendumText(null), { ok: false, error: "Escribe la adenda." }, "addendum: missing is refused");
+  eq(addendumText("x".repeat(ADDENDUM_MAX)).ok, true, "addendum: up to the limit");
+  eq(addendumText("x".repeat(ADDENDUM_MAX + 1)), { ok: false, error: "La adenda es muy larga: máximo 2,000 caracteres." }, "addendum: too long is refused");
+  eq([canAddAddendum({ role: "therapist" }), canAddAddendum({ role: "coordinator" })], [true, false], "addendum: therapists only");
+  // A repeat of the same submission (same addendum id) is recognised by its content, so a retry
+  // after a dropped connection reports success instead of saving twice or failing.
+  const input = { session_id: "s1", therapist_id: ANA, text: "Dolor 4/10." };
+  eq(sameAddendum({ ...input }, input), true, "addendum: the same id with the same note, author and text is the same addendum");
+  eq(sameAddendum({ ...input, text: "Otra cosa." }, input), false, "addendum: an id reused for other words is refused");
+  eq(sameAddendum({ ...input, therapist_id: LUIS }, input), false, "addendum: an id reused by someone else is refused");
+  eq(sameAddendum(null, input), false, "addendum: no row, not the same");
+  eq(addendumText("a\n \n \n \nb"), { ok: true, text: "a\n\nb" }, "addendum: blank lines with spaces collapse too");
+  const once = addendumText("  Uno\r\n\r\n\r\n  dos  ");
+  eq(once.ok && addendumText(once.text), once, "addendum: normalising twice changes nothing (what was reviewed is what is saved)");
 }
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

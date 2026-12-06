@@ -14,7 +14,11 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
   action (`(staff)/pacientes/importar/actions.ts`), which inserts patients. Staff may only
   read (`staff_read` policies), so those actions check `requireAdmin()` first, load the person by
   id and the admin's clinic, validate again with the form's function, and filter every write by
-  that clinic.
+  that clinic. The addendum action (`(staff)/pacientes/[id]/actions.ts`, C-8) is the only write to
+  the clinical record: therapists only, it reads the note as the logged-in user (RLS: same clinic,
+  must be confirmed), validates the text again, and inserts a new
+  `session_addenda` row under the id the form made at review (a retry never saves twice).
+  Confirmed notes and addenda are never updated or deleted.
 - Every page and server action starts with `getStaff()` (`_lib/staff.ts`): no login → `/login`,
   a login without an active staff row → `/sin-acceso`. `proxy.ts` at the root only refreshes the
   session cookie and redirects logged-out visitors; it is not the security check.
@@ -40,5 +44,5 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |
 | `/pacientes/importar` | Importar pacientes (admins): .xlsx or .csv → preview → one insert |
 | `/pacientes/importar/plantilla` | the CSV template (title row only) |
-| `/pacientes/<id>` | patient page: header, home plan with this week's adherence, pain chart, newest confirmed evaluation, timeline (notes, addenda, patient logs); read only |
+| `/pacientes/<id>` | patient page: header, home plan with this week's adherence, pain chart, newest confirmed evaluation, timeline (notes, addenda, patient logs); therapists add addenda to confirmed notes (C-8) |
 | `/pacientes/<id>/imprimir` | PDF export (C-7): confirmed notes and evaluation in a range (`?rango=semana\|mes\|todo`, `?desde=&hasta=`), signature lines; the browser saves it as PDF |
