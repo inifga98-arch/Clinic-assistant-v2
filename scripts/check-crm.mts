@@ -49,6 +49,7 @@ import {
   zipUncompressedSize,
 } from "../app/(crm)/_lib/import-logic.ts";
 import { ageOn, buildTimeline, capExerciseLogs, evaluationView, formatClinicDateTime, headerView, PATIENT_PAGE_CAP } from "../app/(crm)/_lib/patient-page.ts";
+import { buildPrintRecord, printRange, rangeBounds } from "../app/(crm)/_lib/print-record.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -900,6 +901,98 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
     "evaluation: exam entries written as text keep their words",
   );
   eq(odd.meta, "confirmada el 2 oct 2026", "evaluation: without a form date, the confirm date is labelled");
+}
+
+// ---------------------------------------------------------------- PDF export (C-7)
+{
+  const T = "2026-12-05";
+  const r = (p: Record<string, string>) => printRange(p, T);
+  eq(r({}), { preset: "semana", from: "2026-11-29", to: "2026-12-05", title: "Notas del 29 nov al 5 dic 2026", warning: null }, "range: the last week by default");
+  eq([r({ rango: "mes" }).from, r({ rango: "mes" }).to], ["2026-11-06", "2026-12-05"], "range: the last 30 days");
+  eq(r({ rango: "todo" }), { preset: "todo", from: null, to: null, title: "Todas las notas", warning: null }, "range: everything");
+  eq(r({ desde: "2026-11-01", hasta: "2026-11-30" }).title, "Notas del 1 nov al 30 nov 2026", "range: chosen dates");
+  eq(r({ desde: "2026-11-30", hasta: "2026-11-01" }).from, "2026-11-01", "range: reversed dates are swapped");
+  eq(r({ desde: "2026-11-30", hasta: "2026-11-30" }).title, "Notas del 30 nov 2026", "range: one day");
+  eq(r({ desde: "2025-12-30", hasta: "2026-01-02" }).title, "Notas del 30 dic 2025 al 2 ene 2026", "range: across years");
+  eq([r({ desde: "2026-11-01" }).to, r({ desde: "2026-11-01" }).preset], ["2026-12-05", "fechas"], "range: only a start date runs to today");
+  eq([r({ hasta: "2026-11-01" }).from, r({ hasta: "2026-11-01" }).title], [null, "Notas hasta el 1 nov 2026"], "range: only an end date");
+  const bad = r({ desde: "2026-02-30", hasta: "2026-03-01" });
+  eq([bad.preset, bad.warning], ["semana", "No entendimos las fechas. Mostramos la última semana."], "range: an impossible date falls back, with a note");
+  eq(rangeBounds(r({})), { fromUtc: "2026-11-29T06:00:00.000Z", toUtc: "2026-12-06T06:00:00.000Z" }, "range: clinic-day bounds in UTC, end exclusive");
+  eq(rangeBounds(r({ rango: "todo" })), { fromUtc: null, toUtc: null }, "range: no bounds for everything");
+
+  const patient = {
+    full_name: "Ana López", phone: null, email: null, diagnosis: "Síndrome patelofemoral", intake_reason: null, dob: "1991-03-03",
+    sex: null, referring_doctor: null, status: "active" as const, first_visit_at: null, last_visit_at: null, discharged_at: null,
+    discharge_reason: null, emergency_contact_name: null, emergency_contact_relationship: null, emergency_contact_phone: null,
+    consent_at: null, reminders_opt_in: false, reminder_time: null,
+  };
+  const staff = [
+    { id: LUIS, full_name: "Luis Báez", license_no: "1234567" },
+    { id: ANA, full_name: "Ana Torres", license_no: null },
+  ];
+  const session = (id: string, session_at: string, therapist_id = LUIS) => ({
+    id, therapist_id, session_at, subjective: "Mejor.", objective: null, assessment: null, plan_text: null, pain_nprs: 3, missing_fields: ["assessment"],
+  });
+  const rec = buildPrintRecord({
+    patient,
+    range: r({}),
+    today: T,
+    printedAt: "2026-12-06T05:10:00Z",
+    staff,
+    evaluations: [
+      { data: { form_date: "2026-11-30", form_region: "lower_limb", pt_diagnosis: "Déficit" }, source: "voice", page_count: null, confirmed_at: "2026-11-30T18:00:00Z", therapist_id: ANA },
+      { data: { form_date: "2026-10-01" }, source: "voice", page_count: null, confirmed_at: "2026-10-01T18:00:00Z", therapist_id: LUIS },
+    ],
+    // 29 nov 05:00 UTC is 28 nov 23:00 at the clinic: outside the week.
+    sessions: [session("s3", "2026-12-04T16:00:00Z"), session("s2", "2026-11-30T16:00:00Z", ANA), session("s1", "2026-11-29T05:00:00Z")],
+    addenda: [
+      { session_id: "s2", therapist_id: LUIS, text: "Corrijo: dolor 4/10.", created_at: "2026-12-01T15:00:00Z", session_at: "2026-11-30T16:00:00Z" },
+      { session_id: "s0", therapist_id: ANA, text: "Faltó anotar la fuerza.", created_at: "2026-12-02T15:00:00Z", session_at: "2026-11-20T16:00:00Z" },
+      { session_id: "s00", therapist_id: ANA, text: "Antigua.", created_at: "2026-11-21T15:00:00Z", session_at: "2026-11-20T16:00:00Z" },
+    ],
+  });
+  eq(
+    [rec.patientName, rec.patientLine, rec.rangeTitle, rec.printedLine],
+    ["Ana López", "Nac. 03/03/1991 (35 años) · Síndrome patelofemoral", "Notas del 29 nov al 5 dic 2026", "Impreso el 5 dic 2026, 23:10"],
+    "print: title lines",
+  );
+  eq(rec.evaluations.map((e) => [e.title, e.signer]), [["Valoración inicial · 30 nov 2026", { name: "Ana Torres", license: "sin registrar" }]], "print: only the evaluation in the range, signed");
+  eq(rec.notes.map((n) => [n.when, n.signer.name]), [["30 nov 2026, 10:00", "Ana Torres"], ["4 dic 2026, 10:00", "Luis Báez"]], "print: notes in the clinic's range, oldest first");
+  eq([rec.notes[1].signer, rec.notes[1].pain, rec.notes[1].missing], [{ name: "Luis Báez", license: "1234567" }, "Dolor 3/10", "Falta: valoración"], "print: cédula, pain and gaps on each note");
+  eq(rec.notes[0].addenda, [{ when: "1 dic 2026, 9:00", signer: { name: "Luis Báez", license: "1234567" }, text: "Corrijo: dolor 4/10." }], "print: an addendum under its note, with its own signer");
+  eq(rec.lateAddenda, [{ noteWhen: "20 nov 2026, 10:00", when: "2 dic 2026, 9:00", signer: { name: "Ana Torres", license: "sin registrar" }, text: "Faltó anotar la fuerza." }], "print: a correction to an older note, written in the range, still prints");
+  eq(rec.empty, false, "print: not empty");
+  const none = buildPrintRecord({ patient, range: r({ desde: "2026-01-01", hasta: "2026-01-31" }), today: T, printedAt: "2026-12-06T05:10:00Z", staff, evaluations: [], sessions: [], addenda: [] });
+  eq([none.empty, none.notes, none.lateAddenda], [true, [], []], "print: an empty range");
+  const all = buildPrintRecord({ patient, range: r({ rango: "todo" }), today: T, printedAt: "2026-12-06T05:10:00Z", staff, evaluations: [], sessions: [session("s1", "2026-11-29T05:00:00Z")], addenda: [] });
+  eq(all.notes.length, 1, "print: everything has no bounds");
+  eq(buildPrintRecord({ patient, range: r({}), today: T, printedAt: "2026-12-06T05:10:00Z", staff: [], evaluations: [], sessions: [session("s3", "2026-12-04T16:00:00Z")], addenda: [] }).notes[0].signer, { name: "Alguien del equipo", license: "sin registrar" }, "print: an unknown author still gets a signature line");
+
+  // Review fixes.
+  const base1 = { patient, range: r({}), today: T, printedAt: "2026-12-06T05:10:00Z", staff, evaluations: [] as never[], sessions: [] as never[], addenda: [] as never[] };
+  eq(
+    buildPrintRecord({ ...base1, staff: [...staff], sessions: [session("s3", "2026-12-04T16:00:00Z", ANA), session("s4", "2026-12-04T17:00:00Z", ANA), session("s5", "2026-12-04T18:00:00Z", "x")] }).gaps,
+    ["Ana Torres no tiene cédula profesional registrada.", "Una nota es de alguien que ya no aparece en Equipo."],
+    "print: missing cédulas and unknown authors are named before printing, once each",
+  );
+  eq(buildPrintRecord({ ...base1, sessions: [session("s3", "2026-12-04T16:00:00Z")] }).gaps, [], "print: no gaps when every signer has a cédula");
+  // A form date the AI misread (May instead of December) still prints by its confirm date.
+  const misread = buildPrintRecord({ ...base1, evaluations: [{ data: { form_date: "2026-05-12" }, source: "photo", page_count: 1, confirmed_at: "2026-12-05T18:00:00Z", therapist_id: LUIS }] });
+  eq(misread.evaluations.map((e) => e.title), ["Valoración inicial · 12 may 2026"], "print: an evaluation confirmed in the range prints, whatever its form date");
+  eq(
+    buildPrintRecord({ ...base1, evaluations: [{ data: {}, source: "voice", page_count: null, confirmed_at: "2026-12-01T18:00:00Z", therapist_id: LUIS }] }).evaluations.map((e) => e.title),
+    ["Valoración inicial · 1 dic 2026"],
+    "print: an evaluation without a form date goes by its confirm date",
+  );
+  // A note from before the range, confirmed in it, prints (the week it was confirmed), marked.
+  const lateNote = buildPrintRecord({ ...base1, sessions: [{ ...session("s0", "2026-11-20T16:00:00Z"), confirmed_at: "2026-12-02T15:00:00Z" }, { ...session("s3", "2026-12-04T16:00:00Z"), confirmed_at: "2026-12-04T17:00:00Z" }] });
+  eq(lateNote.notes.map((n) => [n.when, n.confirmedLate]), [["20 nov 2026, 10:00", "Confirmada el 2 dic 2026"], ["4 dic 2026, 10:00", null]], "print: a note confirmed late prints in the week it was confirmed");
+  // The query's end bound and the pure filter agree: 05:59:59Z on the 6th is still the 5th.
+  eq(buildPrintRecord({ ...base1, sessions: [session("e1", "2026-12-06T05:59:59Z"), session("e2", "2026-12-06T06:00:00Z")] }).notes.map((n) => n.key), ["note-e1"], "print: the last clinic day is included, the next one not");
+  eq(buildPrintRecord({ ...base1, range: r({ rango: "todo" }), addenda: [{ session_id: "s0", therapist_id: ANA, text: "x", created_at: "2026-12-02T15:00:00Z", session_at: "2026-11-20T16:00:00Z" }] }).lateAddenda, [], "print: no late addenda when everything prints");
+  // Extreme years fall back instead of reaching the database.
+  eq([r({ desde: "0000-01-01" }).warning, r({ hasta: "9999-12-31" }).preset], ["No entendimos las fechas. Mostramos la última semana.", "semana"], "range: years outside 1900–2100 fall back");
 }
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

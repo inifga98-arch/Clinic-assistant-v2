@@ -8,7 +8,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const { viewer, clinicName } = await getStaff();
   return (
     <>
-      <header className="sticky top-0 z-10 border-b border-neutral-200 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b print:hidden border-neutral-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <Link href="/pacientes" className="flex min-w-0 items-baseline gap-2">
             <span className="font-semibold tracking-tight text-teal-800">Bitácora</span>
