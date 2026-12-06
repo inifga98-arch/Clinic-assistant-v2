@@ -40,5 +40,5 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |
 | `/pacientes/importar` | Importar pacientes (admins): .xlsx or .csv → preview → one insert |
 | `/pacientes/importar/plantilla` | the CSV template (title row only) |
-| `/pacientes/<id>` | patient page: header, newest confirmed evaluation, timeline (notes, addenda, patient logs); read only |
+| `/pacientes/<id>` | patient page: header, home plan with this week's adherence, pain chart, newest confirmed evaluation, timeline (notes, addenda, patient logs); read only |
 | `/pacientes/<id>/imprimir` | PDF export (C-7): confirmed notes and evaluation in a range (`?rango=semana\|mes\|todo`, `?desde=&hasta=`), signature lines; the browser saves it as PDF |

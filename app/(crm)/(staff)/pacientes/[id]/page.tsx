@@ -15,11 +15,13 @@ import {
   type HeaderPatient,
   type SessionRow,
 } from "../../../_lib/patient-page";
+import { painChart, painSeries, planView, type PlanRow } from "../../../_lib/patient-trends";
 import { getStaff } from "../../../_lib/staff";
 import { crmClient } from "../../../_lib/supabase";
 import { EvaluationSection, Timeline } from "./sections";
+import { PainSection, PlanSection } from "./trends";
 
-// The patient page (C-3 header, C-4 timeline). Read as the logged-in user: RLS limits every table to
+// The patient page (C-3 header, C-4 timeline, C-5 plan, C-6 pain). Read as the logged-in user: RLS limits every table to
 // the clinic, so another clinic's patient simply isn't found. Clinical rows only when confirmed;
 // draft and transcript columns are never selected. Nothing here writes.
 // Design: docs/superpowers/specs/2026-12-05-crm-patient-page-design.md
@@ -41,7 +43,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   // Another therapist's practice patient is not part of this viewer's clinic (as in the list).
   if (hiddenFrom(p, viewer.id)) return <PatientNotFound />;
 
-  const [evalRes, sessionRes, exerciseRes, activityRes, addendaRes] = await Promise.all([
+  const [evalRes, sessionRes, exerciseRes, activityRes, addendaRes, planRes] = await Promise.all([
     supabase
       .from("initial_evaluations")
       .select("data, source, page_count, confirmed_at, therapist_id")
@@ -58,7 +60,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
       .limit(CAP + 1),
     supabase
       .from("exercise_logs")
-      .select("log_date, done, pain_nprs, comment, plan_items(name, position)")
+      .select("plan_item_id, log_date, done, pain_nprs, comment, plan_items(name, position)")
       .eq("patient_id", id)
       .order("log_date", { ascending: false })
       .limit(CAP + 1),
@@ -76,8 +78,15 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
       .eq("sessions.status", "confirmed")
       .order("created_at", { ascending: true })
       .limit(CAP + 1),
+    // Home plans (active, superseded, ended at discharge) with their items.
+    supabase
+      .from("plans")
+      .select("id, start_date, end_date, status, plan_items(id, type, name, sets, reps, hold_seconds, frequency_per_week, days_of_week, instructions, position)")
+      .eq("patient_id", id)
+      .order("start_date", { ascending: false })
+      .limit(50),
   ]);
-  for (const r of [evalRes, sessionRes, exerciseRes, activityRes, addendaRes]) {
+  for (const r of [evalRes, sessionRes, exerciseRes, activityRes, addendaRes, planRes]) {
     if (r.error) throw new Error(`CRM: could not read the patient's record (${r.error.code})`);
   }
 
@@ -96,11 +105,18 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   const addenda = ((addendaRes.data ?? []) as unknown as (AddendumRow & { sessions: unknown })[]).slice(0, CAP).map((a) => ({ session_id: a.session_id, therapist_id: a.therapist_id, text: a.text, created_at: a.created_at }));
   const truncated = exercise.truncated || [sessionRes.data, activityRes.data, addendaRes.data].some((d) => (d?.length ?? 0) > CAP);
 
+  const today = clinicToday().date;
   const staffNames = new Map(staff.map((s) => [s.id, s.full_name]));
   const header = headerView(p, {
     therapist: p.assigned_therapist_id ? (staffNames.get(p.assigned_therapist_id) ?? null) : null,
-    today: clinicToday().date,
+    today,
   });
+  const adherenceLogs = ((exerciseRes.data ?? []) as unknown as { plan_item_id: string; log_date: string; done: boolean; comment: string | null }[]).map(
+    ({ plan_item_id, log_date, done, comment }) => ({ plan_item_id, log_date, done, comment }),
+  );
+  const plan = planView((planRes.data ?? []) as unknown as PlanRow[], today, adherenceLogs);
+  const pain = painSeries({ sessions, exerciseLogs: exercise.rows, activityLogs });
+  const chart = painChart(pain, { width: 360, height: 170 });
   const evalRow = (evalRes.data ?? [])[0] as { data: unknown; source: string | null; page_count: number | null; confirmed_at: string; therapist_id: string } | undefined;
   const evaluation = evalRow ? evaluationView({ ...evalRow, therapist: staffNames.get(evalRow.therapist_id) ?? null }) : null;
   const timeline = buildTimeline({ sessions, addenda, exerciseLogs: exercise.rows, activityLogs, staffNames });
@@ -139,6 +155,11 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
           ))}
         </dl>
       </header>
+
+      <div className="mt-8 grid gap-8 md:grid-cols-2 md:gap-6">
+        <PlanSection plan={plan} />
+        <PainSection series={pain} chart={chart} />
+      </div>
 
       <EvaluationSection evaluation={evaluation} />
 

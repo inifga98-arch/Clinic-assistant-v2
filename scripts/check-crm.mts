@@ -50,6 +50,7 @@ import {
 } from "../app/(crm)/_lib/import-logic.ts";
 import { ageOn, buildTimeline, capExerciseLogs, evaluationView, formatClinicDateTime, headerView, PATIENT_PAGE_CAP } from "../app/(crm)/_lib/patient-page.ts";
 import { buildPrintRecord, printRange, rangeBounds } from "../app/(crm)/_lib/print-record.ts";
+import { painChart, painSeries, planView } from "../app/(crm)/_lib/patient-trends.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -993,6 +994,130 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
   eq(buildPrintRecord({ ...base1, range: r({ rango: "todo" }), addenda: [{ session_id: "s0", therapist_id: ANA, text: "x", created_at: "2026-12-02T15:00:00Z", session_at: "2026-11-20T16:00:00Z" }] }).lateAddenda, [], "print: no late addenda when everything prints");
   // Extreme years fall back instead of reaching the database.
   eq([r({ desde: "0000-01-01" }).warning, r({ hasta: "9999-12-31" }).preset], ["No entendimos las fechas. Mostramos la última semana.", "semana"], "range: years outside 1900–2100 fall back");
+}
+
+// ---------------------------------------------------------------- plan panel (C-5) and pain chart (C-6)
+{
+  // 5 Dec 2026 is a Saturday: this week is Mon 30 Nov – Fri 4 Dec (+ today once logged).
+  const T = "2026-12-05";
+  const item = (id: string, over: Partial<PlanItemRowT>): PlanItemRowT => ({
+    id, type: "exercise", name: id, sets: null, reps: null, hold_seconds: null, frequency_per_week: null, days_of_week: null, instructions: null, position: 0, ...over,
+  });
+  type PlanItemRowT = Parameters<typeof planView>[0][number]["plan_items"][number];
+  const active = {
+    id: "p2", start_date: "2026-11-20", end_date: null, status: "active" as const,
+    plan_items: [
+      item("a1", { type: "activity", name: "Correr 20 min", frequency_per_week: 3, position: 2 }),
+      item("e2", { name: "Puente de glúteo", sets: 3, reps: 12, frequency_per_week: 3, days_of_week: [1, 3, 5], position: 1 }),
+      item("e1", { name: "Sentadilla en pared", sets: 3, reps: 10, frequency_per_week: 7, position: 0 }),
+    ],
+  };
+  const old = { id: "p1", start_date: "2026-11-01", end_date: "2026-11-20", status: "superseded" as const, plan_items: [item("o1", { name: "Caminar", type: "activity" })] };
+  const log = (plan_item_id: string, log_date: string, done: boolean, comment: string | null = null) => ({ plan_item_id, log_date, done, comment });
+  const logs = [
+    log("e1", "2026-11-30", true), log("e2", "2026-11-30", true), // complete
+    log("e1", "2026-12-01", true), // complete (what was logged was done)
+    log("e1", "2026-12-02", false), log("e2", "2026-12-02", true), // partial
+    // 3 Dec: no reply
+    log("e1", "2026-12-04", false), log("e2", "2026-12-04", false), // none
+  ];
+  const pv = planView([old, active], T, logs);
+  eq(pv.current?.title, "Desde 20 nov 2026", "plan: the active plan and its start");
+  eq(
+    pv.current?.lines,
+    [
+      { icon: "🏋️", text: "Sentadilla en pared 3×10, diario" },
+      { icon: "🏋️", text: "Puente de glúteo 3×12, 3×/semana · lun, mié, vie" },
+      { icon: "🚶", text: "Correr 20 min, 3×/semana" },
+    ],
+    "plan: lines as the patient sees them, in the plan's order, with named days",
+  );
+  eq(
+    pv.current?.adherence,
+    [
+      { label: "Esta semana", text: "hizo sus ejercicios 3 de 5 días", detail: "2 completos · 1 parcial · 1 sin hacer · 1 sin respuesta" },
+      { label: "Semana pasada", text: "hizo sus ejercicios 0 de 7 días", detail: "7 sin respuesta" },
+    ],
+    "plan: adherence this week (to yesterday) and last week, the prep brief's count",
+  );
+  eq(planView([active], T, [...logs, log("e1", T, true)]).current?.adherence[0].text, "hizo sus ejercicios 4 de 6 días", "plan: today counts once the patient logged it");
+  eq(
+    planView([{ ...active, plan_items: [active.plan_items[1]] }], T, logs).current?.adherence[0].text,
+    "hizo sus ejercicios 2 de 3 días",
+    "plan: only days an exercise is due count (lun, mié, vie)",
+  );
+  const fresh = planView([{ ...active, start_date: "2026-12-02" }], T, logs).current?.adherence;
+  eq([fresh?.length, fresh?.[0].text], [1, "hizo sus ejercicios 1 de 3 días"], "plan: weeks start no earlier than the plan; no last week before it");
+  eq(
+    planView([active], "2026-11-30", []).current?.adherence,
+    [
+      { label: "Esta semana", text: "todavía no hay días que contar", detail: null },
+      { label: "Semana pasada", text: "hizo sus ejercicios 0 de 7 días", detail: "7 sin respuesta" },
+    ],
+    "plan: Monday before the check-in still shows last week",
+  );
+  eq(planView([{ ...active, plan_items: [active.plan_items[0]] }], T, logs).current?.adherence, [], "plan: no adherence for a plan without exercises");
+  eq(pv.past, [{ title: "1 nov 2026 – 20 nov 2026", lines: [{ icon: "🚶", text: "Caminar" }] }], "plan: earlier plans with their dates");
+  const ended = planView([{ ...active, status: "ended" as const, end_date: "2026-12-03" }], T, logs);
+  eq([ended.current, ended.past[0].title, ended.empty], [null, "20 nov 2026 – 3 dic 2026 · terminó con el alta", "Sin plan activo."], "plan: a discharged patient's plan is history");
+  eq(planView([], T, []).empty, "Sin plan en casa. El terapeuta lo deja al confirmar una nota por WhatsApp.", "plan: empty state");
+
+  // Pain: sessions and the patient's own logs, one point per patient day (the highest).
+  const series = painSeries({
+    sessions: [
+      { session_at: "2026-10-02T16:00:00Z", pain_nprs: 6 },
+      { session_at: "2026-11-20T17:00:00Z", pain_nprs: 3 },
+      { session_at: "2026-11-25T17:00:00Z", pain_nprs: null },
+    ],
+    exerciseLogs: [
+      { log_date: "2026-11-13", pain_nprs: 2 },
+      { log_date: "2026-11-13", pain_nprs: 4 },
+      { log_date: "2026-11-14", pain_nprs: null },
+    ],
+    // 14 Nov 03:00 UTC is 13 Nov 21:00 at the clinic.
+    activityLogs: [
+      { logged_at: "2026-11-14T03:00:00Z", pain_nprs: 5 },
+      { logged_at: "2026-12-05T20:00:00Z", pain_nprs: 2 },
+    ],
+  });
+  eq(series.session.map((p) => [p.date, p.value]), [["2026-10-02", 6], ["2026-11-20", 3]], "pain: sessions with a pain score, oldest first");
+  eq(series.patient.map((p) => [p.date, p.value]), [["2026-11-13", 5], ["2026-12-05", 2]], "pain: the patient's highest pain per clinic day");
+  eq(series.summary, "En sesión: de 6/10 (2 oct 2026) a 3/10 (20 nov 2026). Último registro del paciente: 2/10 (5 dic 2026).", "pain: a one-line read");
+  eq(painSeries({ sessions: [{ session_at: "2026-10-02T16:00:00Z", pain_nprs: 6 }], exerciseLogs: [], activityLogs: [] }).summary, "En sesión: 6/10 (2 oct 2026).", "pain: one session");
+  eq(painSeries({ sessions: [], exerciseLogs: [], activityLogs: [] }).summary, null, "pain: nothing to say without data");
+
+  const ch = painChart(series, { width: 600, height: 200 });
+  eq(ch.yTicks.map((t) => t.label), ["0", "5", "10"], "chart: a fixed 0–10 scale");
+  eq([ch.yTicks[0].y, ch.yTicks[2].y], [ch.plot.y0, ch.plot.y1], "chart: 0 at the bottom, 10 at the top");
+  eq([ch.session[0].x, ch.patient[ch.patient.length - 1].x], [ch.plot.x0, ch.plot.x1], "chart: from the first point to the last");
+  eq(ch.session[0].title, "6/10 · 2 oct 2026 · sesión", "chart: each marker says what it is");
+  eq(ch.sessionPath.startsWith(`M${ch.plot.x0} `), true, "chart: the session line starts at the first session");
+  eq(ch.xTicks.length >= 2 && ch.xTicks.length <= 5, true, "chart: two to five date ticks");
+  const single = painChart(painSeries({ sessions: [{ session_at: "2026-10-02T16:00:00Z", pain_nprs: 6 }], exerciseLogs: [], activityLogs: [] }), { width: 600, height: 200 });
+  eq([single.session.length, Number.isFinite(single.session[0].x)], [1, true], "chart: one point still draws");
+  eq(single.xTicks.every((t) => t.x >= single.plot.x0 && t.x <= single.plot.x1), true, "chart: date ticks stay inside the plot when all points share a day");
+  const sameDay = painSeries({ sessions: [{ session_at: "2026-11-23T16:00:00Z", pain_nprs: 3 }, { session_at: "2026-11-23T16:01:00Z", pain_nprs: 2 }], exerciseLogs: [], activityLogs: [] });
+  eq(sameDay.summary, "En sesión: de 3/10 a 2/10 (23 nov 2026).", "pain: two sessions on one day name the day once");
+
+  // Review fixes.
+  eq(
+    planView([{ ...active, plan_items: [item("e9", { name: "Plancha", days_of_week: [] })] }], T, logs).current?.adherence,
+    [{ label: "Esta semana", text: "todavía no hay días que contar", detail: null }],
+    "plan: an empty day list is never due, as in the check-in",
+  );
+  eq(
+    planView([{ ...active, start_date: "2026-12-03" }], T, logs).current?.adherence[0].text,
+    "hizo sus ejercicios 0 de 1 día",
+    "plan: the day a new plan starts counts only if it was logged on the new plan",
+  );
+  const guessed = painSeries({
+    sessions: [],
+    exerciseLogs: [{ log_date: "2026-12-05", pain_nprs: 3 }],
+    activityLogs: [{ logged_at: "2026-12-05T20:00:00Z", pain_nprs: 9, activity: "Reporte del paciente" }],
+  });
+  eq(guessed.patient.map((p) => p.value), [3], "pain: a red-flag report's guessed number is not plotted");
+  const both = painChart(painSeries({ sessions: [{ session_at: "2026-11-20T16:00:00Z", pain_nprs: 3 }], exerciseLogs: [{ log_date: "2026-11-20", pain_nprs: 3 }], activityLogs: [] }), { width: 360, height: 170 });
+  eq(both.patient[0].x !== both.session[0].x, true, "chart: a patient point on a session's day is nudged so both show");
 }
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
