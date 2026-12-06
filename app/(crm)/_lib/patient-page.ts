@@ -36,7 +36,7 @@ export function formatClinicDateTime(ts: string): string {
 }
 
 /** "2 oct 2026" from a date (aaaa-mm-dd). */
-function formatDay(date: string): string {
+export function formatDay(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : date;
 }
@@ -352,6 +352,25 @@ function objectiveText(o: unknown): string | null {
   return present(parts).join("; ") || null;
 }
 
+/** One confirmed note as the WhatsApp review shows it, with its addenda oldest first (also printed, C-7). */
+export function noteEntry(s: SessionRow, addenda: AddendumRow[], who: (id: string) => string): Extract<TimelineEntry, { kind: "note" }> {
+  const missing = present((s.missing_fields ?? []).map((f) => MISSING_LABELS[f as keyof typeof MISSING_LABELS] ?? f));
+  return {
+    kind: "note",
+    key: `note-${s.id}`,
+    at: new Date(s.session_at).toISOString(),
+    when: formatClinicDateTime(s.session_at),
+    therapist: who(s.therapist_id),
+    pain: s.pain_nprs === null ? null : `Dolor ${s.pain_nprs}/10`,
+    sections: present([line("S", s.subjective), line("O", objectiveText(s.objective)), line("A", s.assessment), line("P", s.plan_text)]),
+    missing: missing.length ? `Falta: ${missing.join(", ")}` : null,
+    addenda: addenda
+      .filter((a) => a.session_id === s.id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((a) => ({ when: formatClinicDateTime(a.created_at), therapist: who(a.therapist_id), text: a.text })),
+  };
+}
+
 const ORDER = { activity: 0, exercises: 1, note: 2 } as const;
 
 /** Confirmed notes (addenda under each), exercise logs per day and activity logs, newest first. */
@@ -365,23 +384,7 @@ export function buildTimeline(input: {
   const who = (id: string) => input.staffNames.get(id) ?? "Alguien del equipo";
   const entries: TimelineEntry[] = [];
 
-  for (const s of input.sessions) {
-    const missing = present((s.missing_fields ?? []).map((f) => MISSING_LABELS[f as keyof typeof MISSING_LABELS] ?? f));
-    entries.push({
-      kind: "note",
-      key: `note-${s.id}`,
-      at: new Date(s.session_at).toISOString(),
-      when: formatClinicDateTime(s.session_at),
-      therapist: who(s.therapist_id),
-      pain: s.pain_nprs === null ? null : `Dolor ${s.pain_nprs}/10`,
-      sections: present([line("S", s.subjective), line("O", objectiveText(s.objective)), line("A", s.assessment), line("P", s.plan_text)]),
-      missing: missing.length ? `Falta: ${missing.join(", ")}` : null,
-      addenda: input.addenda
-        .filter((a) => a.session_id === s.id)
-        .sort((a, b) => a.created_at.localeCompare(b.created_at))
-        .map((a) => ({ when: formatClinicDateTime(a.created_at), therapist: who(a.therapist_id), text: a.text })),
-    });
-  }
+  for (const s of input.sessions) entries.push(noteEntry(s, input.addenda, who));
 
   const days = new Map<string, ExerciseLogRow[]>();
   for (const l of input.exerciseLogs) days.set(l.log_date, [...(days.get(l.log_date) ?? []), l]);

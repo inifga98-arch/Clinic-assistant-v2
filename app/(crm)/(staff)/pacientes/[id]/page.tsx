@@ -107,9 +107,17 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
 
   return (
     <main className="mx-auto max-w-4xl px-4 pb-16 pt-6">
-      <Link href="/pacientes" className="text-sm font-medium text-teal-700 hover:text-teal-900">
-        ← Pacientes
-      </Link>
+      <div className="flex items-center justify-between gap-3">
+        <Link href="/pacientes" className="text-sm font-medium text-teal-700 hover:text-teal-900">
+          ← Pacientes
+        </Link>
+        <Link
+          href={`/pacientes/${id}/imprimir`}
+          className="rounded-lg border border-teal-700 px-3 py-1.5 text-sm font-medium text-teal-800 hover:bg-teal-50"
+        >
+          🖨️ Imprimir / PDF
+        </Link>
+      </div>
 
       <header className="mt-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
