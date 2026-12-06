@@ -40,3 +40,4 @@ PDF export (C-7). See `docs/prd.md` → "CRM" and
 | `/equipo/<id>/listo` | the message to send the person (welcome or CRM login) |
 | `/pacientes/importar` | Importar pacientes (admins): .xlsx or .csv → preview → one insert |
 | `/pacientes/importar/plantilla` | the CSV template (title row only) |
+| `/pacientes/<id>` | patient page: header, newest confirmed evaluation, timeline (notes, addenda, patient logs); read only |
