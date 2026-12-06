@@ -8,6 +8,7 @@ import { matchPatients } from "./patient-match";
 /**
  * A spoken or typed WhatsApp number to the stored E.164 form, or null if it isn't one.
  * "55 1234 5678" (10 Mexican digits) -> +5215512345678; a "+" number keeps its country code.
+ * A Mexican number with a digit missing or extra is refused, never turned into another number.
  */
 export function parsePatientPhone(raw: string | null): string | null {
   if (!raw) return null;
@@ -16,9 +17,14 @@ export function parsePatientPhone(raw: string | null): string | null {
   let e164: string | null = null;
   if (plus) e164 = `+${digits}`;
   else if (digits.length === 10) e164 = `+52${digits}`;
-  else if ((digits.length === 12 || digits.length === 13) && digits.startsWith("52")) e164 = `+${digits}`;
-  else if (digits.length === 11 && digits.startsWith("1")) e164 = `+${digits}`;
+  else if (digits.startsWith("52")) e164 = `+${digits}`;
+  // An 11-digit number starting with 1 and no "+" is too ambiguous: a US number, or a Mexican
+  // mobile dictated with its "1" ("1 55 1234 5678"). US numbers must be given as +1.
   if (!e164) return null;
+  // Mexican area codes never start with 1, so after +52 a 1 is the mobile prefix and 10 digits
+  // must follow; otherwise exactly 10. Without this, a number missing a digit
+  // ("52 1 55 1234 567") became another, valid-looking number.
+  if (e164.startsWith("+52") && !/^\+52(1\d{10}|[2-9]\d{9})$/.test(e164)) return null;
   const normalized = normalizePhone(e164);
   return /^\+\d{8,15}$/.test(normalized) ? normalized : null;
 }
