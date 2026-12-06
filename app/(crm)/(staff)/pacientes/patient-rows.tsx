@@ -1,6 +1,7 @@
+import Link from "next/link";
 import type { ListRow } from "../../_lib/patient-list";
 
-// Rows aren't links yet: the patient page (C-3, C-4) comes after the onboarding screens.
+// Each name opens the patient page (C-3, C-4).
 
 function PracticeBadge() {
   return (
@@ -61,7 +62,9 @@ export function PatientTable({ rows, discharged }: { rows: ListRow[]; discharged
           {rows.map((r) => (
             <tr key={r.id} className="hover:bg-neutral-50">
               <td className={td}>
-                <span className="font-medium text-neutral-900">{r.name}</span>
+                <Link href={`/pacientes/${r.id}`} className="font-medium text-teal-800 hover:text-teal-950 hover:underline">
+                  {r.name}
+                </Link>
                 {r.practice && <PracticeBadge />}
                 {r.subtitle && <span className="mt-0.5 block text-xs text-neutral-500">{r.subtitle}</span>}
               </td>
@@ -93,8 +96,10 @@ export function PatientCards({ rows, discharged }: { rows: ListRow[]; discharged
     <ul className="mt-2 space-y-2 md:hidden">
       {rows.map((r) => (
         <li key={r.id} className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
-          <p className="font-medium text-neutral-900">
-            {r.name}
+          <p className="font-medium">
+            <Link href={`/pacientes/${r.id}`} className="text-teal-800 hover:text-teal-950 hover:underline">
+              {r.name}
+            </Link>
             {r.practice && <PracticeBadge />}
           </p>
           {r.subtitle && <p className="mt-0.5 text-sm text-neutral-500">{r.subtitle}</p>}

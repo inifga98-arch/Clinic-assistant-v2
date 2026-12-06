@@ -48,6 +48,7 @@ import {
   visitTimestamp,
   zipUncompressedSize,
 } from "../app/(crm)/_lib/import-logic.ts";
+import { ageOn, buildTimeline, capExerciseLogs, evaluationView, formatClinicDateTime, headerView, PATIENT_PAGE_CAP } from "../app/(crm)/_lib/patient-page.ts";
 
 let failed = 0;
 function eq(actual: unknown, expected: unknown, label: string) {
@@ -620,6 +621,286 @@ eq(resultSummary([{ therapist: "Ana Torres" }]).title, "Listo: 1 paciente import
   eq(tableError(table([...head, "Celular"], 2)), "La columna «Celular» repite «Teléfono (WhatsApp)»: deja solo una.", "table: the same column twice");
 }
 
+
+// ---------------------------------------------------------------- patient page (C-3, C-4)
+{
+  const T = "2026-12-05";
+  eq(formatClinicDateTime("2026-11-12T16:00:00+00:00"), "12 nov 2026, 10:00", "page: date and time in clinic time");
+  eq(formatClinicDateTime("2026-11-13T05:30:00Z"), "12 nov 2026, 23:30", "page: late evening stays on the clinic's day");
+  eq([ageOn("1991-03-03", T), ageOn("1991-12-06", T), ageOn("1991-12-05", T)], [35, 34, 35], "page: age on the clinic's date");
+
+  const base = {
+    full_name: "Ana López", phone: "+5215512345678", email: null, diagnosis: null, intake_reason: "rodilla derecha",
+    dob: "1991-03-03", sex: "female" as const, referring_doctor: null, status: "active" as const,
+    first_visit_at: "2026-10-01T16:00:00Z", last_visit_at: "2026-11-12T16:00:00Z", discharged_at: null, discharge_reason: null,
+    emergency_contact_name: null, emergency_contact_relationship: null, emergency_contact_phone: null,
+    consent_at: "2026-10-08T16:30:00Z", reminders_opt_in: true, reminder_time: "19:00:00",
+  };
+  const h = headerView(base, { therapist: "Luis Báez", today: T });
+  eq(h.subtitle, "Motivo: rodilla derecha", "header: the registration reason until there is a diagnosis");
+  eq(headerView({ ...base, diagnosis: "Síndrome patelofemoral" }, { therapist: "Luis Báez", today: T }).subtitle, "Síndrome patelofemoral", "header: the diagnosis when there is one");
+  eq(h.status, null, "header: no status line for an active patient");
+  eq(
+    h.lines,
+    [
+      { label: "Terapeuta", value: "Luis Báez" },
+      { label: "WhatsApp", value: "+52 55 1234 5678" },
+      { label: "Nacimiento", value: "03/03/1991 (35 años)" },
+      { label: "Sexo", value: "Femenino" },
+      { label: "Primera visita", value: "1 oct 2026" },
+      { label: "Última visita", value: "12 nov 2026" },
+      { label: "Recordatorios", value: "diario a las 19:00" },
+    ],
+    "header: Label: value lines, empty ones left out",
+  );
+  const h2 = headerView(
+    {
+      ...base,
+      status: "discharged",
+      discharged_at: "2026-12-03T18:00:00Z",
+      discharge_reason: "Cumplió objetivos",
+      consent_at: null,
+      emergency_contact_name: "Rosa López",
+      emergency_contact_relationship: "madre",
+      emergency_contact_phone: "+5215598765432",
+      email: "ana@example.com",
+      referring_doctor: "Dr. Ruiz",
+    },
+    { therapist: null, today: T },
+  );
+  eq(h2.status, "Baja el 3 dic 2026: Cumplió objetivos", "header: discharged with date and reason");
+  eq(
+    h2.lines.map((l) => `${l.label}: ${l.value}`),
+    [
+      "Terapeuta: Sin asignar",
+      "WhatsApp: +52 55 1234 5678",
+      "Correo: ana@example.com",
+      "Nacimiento: 03/03/1991 (35 años)",
+      "Sexo: Femenino",
+      "Médico que refiere: Dr. Ruiz",
+      "Primera visita: 1 oct 2026",
+      "Última visita: 12 nov 2026",
+      "Contacto de emergencia: Rosa López (madre) +52 55 9876 5432",
+      "Recordatorios: aviso de privacidad pendiente",
+    ],
+    "header: every field, no therapist, privacy notice pending",
+  );
+  eq(headerView({ ...base, reminders_opt_in: false }, { therapist: "Luis Báez", today: T }).lines.at(-1), { label: "Recordatorios", value: "no activados" }, "header: reminders off");
+
+  // Initial evaluation: today's shape and the older one, same sections.
+  const current = {
+    form_region: "lower_limb",
+    form_date: "2026-10-02",
+    performed_by: "Luis Báez",
+    identification: {
+      full_name: "Ana López", age: 35, dob: null, occupation: "Contadora", sex: "female", marital_status: null, fall_risk: null,
+      physician: { name: null, specialty: null, phone: null }, emergency_contact: { name: null, relationship: null, phone: null },
+    },
+    family_history: [{ condition: "Diabetes", relatives: ["madre"] }],
+    non_pathological: { substance_use: "Niega", activity_type: "correr", activity_frequency: "3 veces por semana", activity_hours_daily: null },
+    pathological: { allergies: "Niega", transfusions: null, surgeries: null, orthopedic_surgeries: null, trauma: null, illnesses: null, medications_supplements: null },
+    vital_signs: { temperature: null, blood_pressure: "120/80", respiratory_rate: null, spo2: null, heart_rate: "72" },
+    chief_complaint: "Dolor de rodilla al correr",
+    injury_mechanism: null,
+    pain: { onset: "hace 2 meses", location: "rodilla derecha", type: null, intensity_nprs: 6, radiation: null, modifiers: null },
+    exam: {
+      posture: null, gait: null, observations: null,
+      goniometry: [{ joint: "Rodilla", movement: "Flexión", right: "105°", left: "135°" }],
+      strength_mrc: [{ muscle_or_movement: "Cuádriceps", right: 4, left: 5 }],
+      orthopedic_tests: [], complementary_tests: null, sensation: null, reflexes: null, spasm_location: null,
+      surgical_scar: { location: null, features: [] }, edema: { location: null, type: null, characteristics: null, godet_sign: null },
+    },
+    auxiliary_studies: null,
+    diagnostic_impression: "Síndrome patelofemoral",
+    pt_diagnosis: "Déficit de fuerza de cuádriceps",
+    treatment_plan: { goals: ["Correr sin dolor"], instructions: [] },
+    unreadable: ["Signos vitales: FR"],
+  };
+  const ev = evaluationView({ data: current, source: "photo", page_count: 2, confirmed_at: "2026-10-02T17:00:00Z", therapist: "Luis Báez" });
+  eq(ev.meta, "Miembro inferior · 2 oct 2026 · Luis Báez · Foto (2 hojas)", "evaluation: meta line");
+  eq(
+    ev.summary,
+    [
+      { label: "Impresión diagnóstica", value: "Síndrome patelofemoral" },
+      { label: "Diagnóstico fisioterapéutico", value: "Déficit de fuerza de cuádriceps" },
+    ],
+    "evaluation: diagnoses always visible",
+  );
+  eq(ev.unreadable, "No se pudo leer: Signos vitales: FR", "evaluation: unreadable fields named");
+  eq(
+    ev.sections.map((s) => s.title),
+    ["Ficha", "Antecedentes heredofamiliares", "Antecedentes no patológicos", "Antecedentes patológicos", "Signos vitales", "Motivo", "Dolor", "Exploración", "Diagnóstico", "Plan de tratamiento"],
+    "evaluation: the paper form's order, empty sections left out",
+  );
+  eq(
+    ev.sections[2].lines,
+    [
+      { label: "Toxicomanías", value: "Niega" },
+      { label: "Actividad física", value: "correr, 3 veces por semana" },
+    ],
+    "evaluation: «Niega» kept as written, empty left out",
+  );
+  eq(
+    ev.sections[7].lines,
+    [
+      { label: "Rodilla flexión", value: "D 105° / I 135°" },
+      { label: "Fuerza cuádriceps", value: "D 4 / I 5" },
+    ],
+    "evaluation: right and left as on WhatsApp",
+  );
+  const old = {
+    form_region: "lower_limb",
+    reason: { chief_complaint: "Dolor anterior de rodilla" },
+    diagnosis: { physio: "Déficit de fuerza", medical: "Síndrome patelofemoral" },
+    pain: { nprs: 6, onset: "hace 2 meses", location: "rodilla derecha" },
+    exam: {
+      goniometry: [{ joint: "rodilla", movement: "flexión", right: "105°", left: "135°" }],
+      strength_mrc: [{ muscle_or_movement: "cuádriceps", right: 4, left: 5 }],
+    },
+    treatment_plan: { goals: "Subir escaleras sin dolor", indications: "2 sesiones por semana" },
+  };
+  const ov = evaluationView({ data: old, source: "voice", page_count: null, confirmed_at: "2026-10-02T17:00:00Z", therapist: null });
+  eq(ov.meta, "Miembro inferior · confirmada el 2 oct 2026 · Voz", "evaluation (older shape): meta");
+  eq(ov.summary.map((l) => l.value), ["Síndrome patelofemoral", "Déficit de fuerza"], "evaluation (older shape): diagnoses read");
+  eq(ov.sections.map((s) => s.title), ["Motivo", "Dolor", "Exploración", "Diagnóstico", "Plan de tratamiento"], "evaluation (older shape): sections read without crashing");
+  eq(ov.sections[1].lines.find((l) => l.label === "Intensidad"), { label: "Intensidad", value: "6/10" }, "evaluation (older shape): pain intensity");
+  eq(ov.sections[2].lines[0], { label: "Rodilla flexión", value: "D 105° / I 135°" }, "evaluation: a lowercase joint still starts the label with a capital");
+  eq(
+    ov.sections[4].lines,
+    [
+      { label: "Objetivos", value: "Subir escaleras sin dolor" },
+      { label: "Indicaciones", value: "2 sesiones por semana" },
+    ],
+    "evaluation (older shape): plan as text",
+  );
+  eq(evaluationView({ data: null, source: null, page_count: null, confirmed_at: "2026-10-02T17:00:00Z", therapist: null }).sections, [], "evaluation: no data, no crash");
+
+  // Timeline: notes, addenda, exercise days and activities, newest first.
+  const staffNames = new Map([
+    [ANA, "Ana Torres"],
+    [LUIS, "Luis Báez"],
+  ]);
+  const tl = buildTimeline({
+    sessions: [
+      {
+        id: "s1", therapist_id: LUIS, session_at: "2026-11-12T16:00:00Z", subjective: "Dolor 3/10 al correr.",
+        objective: { rom: [{ joint: "rodilla derecha", movement: "flexión", degrees: 120 }], strength: [{ muscle: "cuádriceps derecho", grade_0_5: 4 }], special_tests: ["Valgo doloroso"], treatment_given: ["Terapia manual", "Step-ups"] },
+        assessment: "Progresa.", plan_text: "2 sesiones por semana.", pain_nprs: 3, missing_fields: [],
+      },
+      { id: "s2", therapist_id: ANA, session_at: "2026-11-08T16:00:00Z", subjective: null, objective: null, assessment: null, plan_text: "Igual.", pain_nprs: null, missing_fields: ["subjective", "assessment"] },
+    ],
+    addenda: [{ session_id: "s2", therapist_id: LUIS, text: "Olvidé anotar: dolor 4/10.", created_at: "2026-11-09T15:00:00Z" }],
+    exerciseLogs: [
+      { log_date: "2026-11-13", done: true, pain_nprs: 2, comment: null, item: "Elevación de pierna recta" },
+      { log_date: "2026-11-13", done: false, pain_nprs: 4, comment: "me dolió", item: "Sentadilla en pared" },
+      { log_date: "2026-11-10", done: true, pain_nprs: null, comment: null, item: "Elevación de pierna recta" },
+    ],
+    activityLogs: [{ id: "a1", activity: "Correr", duration_min: 25, pain_nprs: 7, pain_location: "rodilla derecha", comment: null, red_flag: true, logged_at: "2026-11-15T14:30:00Z" }],
+    staffNames,
+  });
+  eq(
+    tl.map((e) => `${e.kind} ${e.when}`),
+    ["activity 15 nov 2026, 8:30", "exercises 13 nov 2026", "note 12 nov 2026, 10:00", "exercises 10 nov 2026", "note 8 nov 2026, 10:00"],
+    "timeline: everything merged, newest first",
+  );
+  const note = tl[2] as Extract<(typeof tl)[number], { kind: "note" }>;
+  eq([note.therapist, note.pain], ["Luis Báez", "Dolor 3/10"], "timeline: note author and pain");
+  eq(
+    note.sections,
+    [
+      { label: "S", value: "Dolor 3/10 al correr." },
+      { label: "O", value: "flexión de rodilla derecha 120°; cuádriceps derecho 4/5; Valgo doloroso; Tratamiento: Terapia manual, Step-ups" },
+      { label: "A", value: "Progresa." },
+      { label: "P", value: "2 sesiones por semana." },
+    ],
+    "timeline: SOAP as on WhatsApp",
+  );
+  const gap = tl[4] as Extract<(typeof tl)[number], { kind: "note" }>;
+  eq([gap.sections.map((s) => s.label), gap.missing], [["P"], "Falta: subjetivo, valoración"], "timeline: empty parts left out, gaps named");
+  eq(gap.addenda, [{ when: "9 nov 2026, 9:00", therapist: "Luis Báez", text: "Olvidé anotar: dolor 4/10." }], "timeline: an addendum under its note");
+  const day = tl[1] as Extract<(typeof tl)[number], { kind: "exercises" }>;
+  eq(
+    [day.title, day.pain, day.items],
+    [
+      "Ejercicios: 1 de 2 hechos",
+      "Dolor hasta 4/10",
+      [
+        { name: "Elevación de pierna recta", done: true, detail: "dolor 2/10" },
+        { name: "Sentadilla en pared", done: false, detail: "dolor 4/10 · me dolió" },
+      ],
+    ],
+    "timeline: one row per day of exercises",
+  );
+  const act = tl[0] as Extract<(typeof tl)[number], { kind: "activity" }>;
+  eq([act.title, act.pain, act.redFlag], ["Actividad: Correr, 25 min", "Dolor 7/10 en rodilla derecha", true], "timeline: an activity with its red flag");
+  eq(buildTimeline({ sessions: [], addenda: [], exerciseLogs: [], activityLogs: [], staffNames }), [], "timeline: empty");
+
+  // What the patient agent logs that is not an activity keeps its own name and icon.
+  const logged = (activity: string, red_flag = false) => ({ id: activity, activity, duration_min: null, pain_nprs: null, pain_location: null, comment: "texto", red_flag, logged_at: "2026-11-15T14:30:00Z" });
+  const msgs = buildTimeline({
+    sessions: [],
+    addenda: [],
+    exerciseLogs: [],
+    activityLogs: [logged("Pregunta del paciente"), logged("Quiere retomar su tratamiento"), logged("Reporte del paciente", true), logged("Correr")],
+    staffNames,
+  }) as Extract<(typeof tl)[number], { kind: "activity" }>[];
+  eq(
+    msgs.map((m) => `${m.icon} ${m.title}`).sort(),
+    ["⚠️ Reporte del paciente", "💬 Pregunta del paciente", "💬 Quiere retomar su tratamiento", "🚶 Actividad: Correr"].sort(),
+    "timeline: questions and reports are not shown as activities",
+  );
+
+  // Same day: the exercise day (end of day) above the morning note; items in the plan's order;
+  // several addenda oldest first; an addendum for a note not on the page is left out.
+  const same = buildTimeline({
+    sessions: [{ id: "s1", therapist_id: LUIS, session_at: "2026-11-12T16:00:00Z", subjective: "x", objective: null, assessment: null, plan_text: null, pain_nprs: null, missing_fields: null }],
+    addenda: [
+      { session_id: "s1", therapist_id: LUIS, text: "segunda", created_at: "2026-11-14T15:00:00Z" },
+      { session_id: "s1", therapist_id: ANA, text: "primera", created_at: "2026-11-13T15:00:00Z" },
+      { session_id: "s9", therapist_id: ANA, text: "otra nota", created_at: "2026-11-13T15:00:00Z" },
+    ],
+    exerciseLogs: [
+      { log_date: "2026-11-12", done: true, pain_nprs: null, comment: null, item: "Puente", position: 2 },
+      { log_date: "2026-11-12", done: true, pain_nprs: null, comment: null, item: "Sentadilla", position: 0 },
+    ],
+    activityLogs: [],
+    staffNames,
+  });
+  eq(same.map((e) => e.kind), ["exercises", "note"], "timeline: a day of exercises sorts above that day's note");
+  eq((same[0] as Extract<(typeof tl)[number], { kind: "exercises" }>).items.map((i) => i.name), ["Sentadilla", "Puente"], "timeline: exercises in the plan's order");
+  eq((same[1] as Extract<(typeof tl)[number], { kind: "note" }>).addenda.map((a) => a.text), ["primera", "segunda"], "timeline: addenda oldest first, only this note's");
+
+  // The cap cuts whole days, so the oldest day shown is never half counted.
+  const ex = (log_date: string) => ({ log_date, done: true, pain_nprs: null, comment: null, item: "x" });
+  eq(capExerciseLogs([ex("2026-11-13"), ex("2026-11-12"), ex("2026-11-12")], 3), { rows: [ex("2026-11-13"), ex("2026-11-12"), ex("2026-11-12")], truncated: false }, "cap: under the cap, all rows");
+  eq(capExerciseLogs([ex("2026-11-13"), ex("2026-11-12"), ex("2026-11-12"), ex("2026-11-12")], 3), { rows: [ex("2026-11-13")], truncated: true }, "cap: the cut day is dropped whole");
+  eq(PATIENT_PAGE_CAP < 1000, true, "cap: one more than the cap still fits in Supabase's 1,000-row response");
+
+  // Practice patients: no "Motivo" subtitle, marked as practice.
+  const hp = headerView({ ...base, intake_reason: "Paciente de práctica" }, { therapist: "Luis Báez", today: T });
+  eq([hp.subtitle, hp.practice], [null, true], "header: a practice patient is marked, without a reason line");
+  eq(headerView(base, { therapist: "Luis Báez", today: T }).practice, false, "header: a real patient is not practice");
+
+  // Older or free-text evaluation values are shown as written, never as garbage.
+  const odd = evaluationView({
+    data: { identification: { dob: "3 de marzo de 1991" }, exam: { goniometry: ["rodilla flexión 100°"], strength_mrc: ["cuádriceps 4/5"], orthopedic_tests: ["Lachman negativo"] } },
+    source: null,
+    page_count: null,
+    confirmed_at: "2026-10-02T17:00:00Z",
+    therapist: null,
+  });
+  eq(odd.sections[0].lines, [{ label: "Nacimiento", value: "3 de marzo de 1991" }], "evaluation: a date that is not aaaa-mm-dd is shown as written");
+  eq(
+    odd.sections[1].lines,
+    [
+      { label: "Goniometría", value: "rodilla flexión 100°" },
+      { label: "Fuerza", value: "cuádriceps 4/5" },
+      { label: "Prueba", value: "Lachman negativo" },
+    ],
+    "evaluation: exam entries written as text keep their words",
+  );
+  eq(odd.meta, "confirmada el 2 oct 2026", "evaluation: without a form date, the confirm date is labelled");
+}
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);
